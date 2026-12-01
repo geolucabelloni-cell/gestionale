@@ -204,6 +204,8 @@ async function SchedaDiario({
     .from("client_notes")
     .select("id, numero, data_visita, testo, origine, rettifica_di, created_at, profiles(nome_completo)")
     .eq("client_id", clientId)
+    // in ordine di visita (le note importate o scritte in ritardo finiscono al loro posto)
+    .order("data_visita", { ascending: false })
     .order("numero", { ascending: false });
   return (
     <>
