@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Sparkles, Send } from "lucide-react";
-import { aiDomanda, aiRiassunto } from "@/app/(app)/clienti/actions";
+import { aiDomanda } from "@/app/(app)/clienti/actions";
 
 export function PannelloAi({ clientId, attiva }: { clientId: string; attiva: boolean }) {
   const [risposta, setRisposta] = useState<string | null>(null);
@@ -25,10 +25,7 @@ export function PannelloAi({ clientId, attiva }: { clientId: string; attiva: boo
       <div className="flex flex-wrap items-center gap-2">
         <Sparkles size={18} className="text-violet-600" />
         <span className="font-medium">Assistente AI</span>
-        <span className="flex-1" />
-        <button className="btn-ai" disabled={inCorso} onClick={() => esegui(() => aiRiassunto(clientId))}>
-          Riepiloga la storia del cliente
-        </button>
+        <span className="text-xs text-slate-500">Fai una domanda su questo cliente: l&apos;AI legge diario, pratiche, documenti e pagamenti.</span>
       </div>
       <form
         method="post"

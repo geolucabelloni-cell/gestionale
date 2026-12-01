@@ -17,6 +17,7 @@ const TABELLE: [string, string][] = [
   ["pratiche_checklist", "case_checklist"],
   ["cartelle", "folders"],
   ["documenti_elenco", "documents"],
+  ["pagamenti", "payments"],
   ["appuntamenti", "appointments"],
   ["attivita", "tasks"],
   ["whatsapp_messaggi", "whatsapp_messages"],

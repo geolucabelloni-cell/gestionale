@@ -92,7 +92,16 @@ async function testo(opts: { system: string; content: string; effort?: "low" | "
 export type ContestoCliente = {
   cliente: Record<string, unknown> | null;
   note: { numero: number; data_visita: string; testo: string }[];
-  pratiche: { tipo: string; stato: string; descrizione: string | null; prossima_scadenza: string | null; riferimento_esterno: string | null; documenti_mancanti?: string[] }[];
+  pratiche: {
+    tipo: string;
+    stato: string;
+    descrizione: string | null;
+    prossima_scadenza: string | null;
+    riferimento_esterno: string | null;
+    documenti_mancanti?: string[];
+    compenso?: number | null;
+    incassato?: number;
+  }[];
   documenti: { nome: string; cartella: string | null; ai_tipo_documento: string | null; created_at: string }[];
 };
 
@@ -109,7 +118,7 @@ export function contestoInTesto(c: ContestoCliente) {
   }
   righe.push("<pratiche>");
   for (const p of c.pratiche) {
-    righe.push(`- ${p.tipo} | stato: ${p.stato}${p.prossima_scadenza ? ` | prossima scadenza: ${p.prossima_scadenza}` : ""}${p.riferimento_esterno ? ` | rif: ${p.riferimento_esterno}` : ""}${p.descrizione ? ` | ${p.descrizione}` : ""}${p.documenti_mancanti?.length ? ` | documenti ancora da consegnare: ${p.documenti_mancanti.join("; ")}` : ""}`);
+    righe.push(`- ${p.tipo} | stato: ${p.stato}${p.prossima_scadenza ? ` | prossima scadenza: ${p.prossima_scadenza}` : ""}${p.riferimento_esterno ? ` | rif: ${p.riferimento_esterno}` : ""}${p.descrizione ? ` | ${p.descrizione}` : ""}${p.documenti_mancanti?.length ? ` | documenti ancora da consegnare: ${p.documenti_mancanti.join("; ")}` : ""}${p.compenso != null ? ` | compenso concordato ${p.compenso.toFixed(2)} €, incassato ${(p.incassato ?? 0).toFixed(2)} €` : ""}`);
   }
   if (!c.pratiche.length) righe.push("(nessuna)");
   righe.push("</pratiche>");
@@ -202,16 +211,17 @@ Valuta l'ultimo messaggio del CLIENTE e produci la risposta.`;
 export async function riassuntoCliente(contesto: ContestoCliente, oggi: string) {
   return testo({
     system:
-      "Sei un assistente di uno studio di diritto dell'immigrazione. Scrivi in italiano, in modo sintetico e operativo, per l'operatore che sta per ricevere il cliente. Non inventare nulla: usa solo i dati forniti.",
+      "Sei un assistente di uno studio di diritto dell'immigrazione. Riassumi il diario del cliente per un operatore che deve capire la situazione in un minuto. Scrivi in italiano, frasi brevi, niente ripetizioni. Non inventare nulla: usa solo i dati forniti; se un'informazione manca non citarla.",
     content: `Data di oggi: ${oggi}
 
 ${contestoInTesto(contesto)}
 
-Prepara un riepilogo con queste sezioni (testo semplice, elenchi puntati con "-"):
-SITUAZIONE: chi è il cliente e la sua posizione di soggiorno in 2-3 righe.
-STORIA: i passaggi principali dal diario, in ordine cronologico.
-PRATICHE APERTE E SCADENZE: evidenzia scadenze entro 90 giorni e documenti in scadenza (permesso, passaporto).
-PROSSIMI PASSI: cosa sembra in sospeso o da chiedere al cliente.`,
+Scrivi il riassunto con queste sezioni (titoli in MAIUSCOLO, elenchi con "-", testo semplice senza markdown), in tutto al massimo 250 parole:
+SITUAZIONE ATTUALE: chi è il cliente, titolo di soggiorno e scadenze, in 2-3 righe.
+CRONOLOGIA: solo i passaggi importanti del diario, uno per riga, con la data (gg/mm/aaaa) davanti. Accorpa le visite di routine.
+PRATICHE E DOCUMENTI: stato di ogni pratica aperta e documenti ancora mancanti.
+PAGAMENTI: compensi concordati, quanto è stato incassato e quanto manca (solo se ci sono dati).
+PROSSIMI PASSI: cosa è in sospeso o va chiesto al cliente.`,
   });
 }
 

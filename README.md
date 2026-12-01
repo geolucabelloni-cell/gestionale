@@ -11,6 +11,8 @@ WhatsApp e con l'intelligenza artificiale (Claude di Anthropic).
 | **Anagrafiche** | Dati personali, contatti, lingua preferita, passaporto e permesso di soggiorno con scadenze, consenso privacy, etichette, ricerca veloce. **Compila da documento**: carichi la foto del passaporto/permesso e l'AI riempie i campi. |
 | **Diario del cliente** | Una nota per ogni visita, numerata in ordine progressivo (n. 1, 2, 3…), raggruppata per giorno, con autore e ora. Le note non si modificano: si aggiunge una *rettifica* (storico affidabile). |
 | **Archivio documenti** | Cartelle e sottocartelle illimitate per cliente (7 cartelle predefinite alla creazione). Caricamento multiplo, anteprima, download, sposta, rinomina. L'AI riconosce il documento, scrive un riepilogo (con eventuale scadenza) e lo archivia nella cartella giusta. |
+| **Pagamenti** | Scheda Pagamenti nel cliente: compenso concordato per pratica, incassi (data, importo, modalità, causale, chi ha incassato), residuo da incassare anche nell'intestazione della scheda, ricevuta PDF numerata per sede e anno (documento interno, non fiscale). Gli incassi non si modificano né cancellano: il titolare può annullarli con motivo. |
+| **Riassunto del diario** | L'AI riassume tutto il diario (situazione, cronologia, documenti mancanti, pagamenti, prossimi passi); il riassunto resta salvato nella scheda e segnala quando ci sono note nuove da includere. |
 | **Pratiche** | Rinnovi, ricongiungimenti, cittadinanza, flussi, ricorsi… con stato, riferimento Questura/Prefettura e prossima scadenza. |
 | **WhatsApp + AI** | I messaggi arrivano nel gestionale e si collegano al cliente dal numero. L'AI legge anagrafica, diario e pratiche e **risponde da sola alle domande semplici** (orari, documenti da portare, stato pratica, conferme), nella lingua del cliente. Consulenze legali, urgenze (espulsioni, scadenze) e casi dubbi vanno a un operatore con **bozza di risposta già pronta** e un messaggio di cortesia al cliente. Foto e documenti inviati su WhatsApp vengono archiviati e classificati in automatico. Più messaggi di fila ricevono una sola risposta. |
 | **Assistente AI sul cliente** | "Riepiloga la storia del cliente" prima dell'appuntamento e domande libere ("quali documenti mancano?"). |
@@ -114,8 +116,8 @@ Ad ogni modifica pubblicata su GitHub partono da soli (scheda **Actions** del re
 | Comando | Cosa verifica |
 |---|---|
 | `npm run test:unit` | date e fusi orari, importazione CSV, modelli e PDF, password, firme dei webhook, regole sugli allegati |
-| `npm run test:sicurezza` | 77 tentativi di accesso non autorizzato (sconosciuto, registrazione abusiva, altra sede, operatore, utente disattivato): devono essere tutti bloccati |
-| `npm run test:e2e` | 16 percorsi completi nel browser: accesso, clienti, diario, archivio, pratiche e checklist, PDF, WhatsApp e Callbell, agenda, attività, importazione TeamSystem, profilo e password, backup |
+| `npm run test:sicurezza` | 86 tentativi di accesso non autorizzato (sconosciuto, registrazione abusiva, altra sede, operatore, utente disattivato): devono essere tutti bloccati |
+| `npm run test:e2e` | 18 percorsi completi nel browser: accesso, clienti, diario, archivio, pratiche e checklist, PDF, WhatsApp e Callbell, agenda, attività, importazione TeamSystem, profilo e password, backup, pagamenti e ricevute, riassunto del diario |
 
 In locale servono Docker e `npx supabase start`; poi `npm test`. I test rifiutano di partire se il database non è quello locale.
 

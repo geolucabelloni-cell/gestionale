@@ -46,12 +46,15 @@ before(async () => {
   await d.adm.from("tasks").insert({ office_id: m, titolo: "Attività", client_id: d.cli });
   await d.adm.from("appointments").insert({ office_id: m, client_id: d.cli, titolo: "Appuntamento", inizio: "2030-12-01T09:00:00Z", fine: "2030-12-01T09:30:00Z" });
   await d.adm.from("document_templates").insert({ office_id: m, nome: "Modello sede", corpo: "x" });
+  const pag = await d.adm.from("payments").insert({ client_id: d.cli, office_id: m, importo: 150, anno: 0, numero_ricevuta: 0 }).select("id").single();
+  if (pag.error) throw pag.error;
+  d.pagamento = pag.data.id;
   await admin.from("whatsapp_messages").insert({ office_id: m, client_id: d.cli, telefono: "393331112222", direzione: "in", testo: "Messaggio originale", wa_message_id: "orig-1" });
   await admin.from("office_secrets").upsert({ office_id: m, wa_access_token: "TOKEN-SEGRETO", callbell_webhook_token: "segreto" });
   await admin.from("audit_log").insert({ office_id: m, user_id: d.op.id, azione: "test" });
 });
 
-const TABELLE = ["offices", "office_secrets", "profiles", "clients", "client_notes", "cases", "case_checklist", "folders", "documents", "whatsapp_messages", "audit_log", "appointments", "tasks", "document_templates", "checklist_templates", "conversazioni_whatsapp", "scadenze_permessi"];
+const TABELLE = ["payments", "offices", "office_secrets", "profiles", "clients", "client_notes", "cases", "case_checklist", "folders", "documents", "whatsapp_messages", "audit_log", "appointments", "tasks", "document_templates", "checklist_templates", "conversazioni_whatsapp", "scadenze_permessi"];
 
 describe("1. sconosciuto senza login (con la chiave pubblica)", () => {
   const anon = nuovo();
@@ -90,6 +93,9 @@ describe("3. titolare di un'altra sede", () => {
   test("non crea link di download", async () => assert.ok(conErrore(await c().storage.from("documenti").createSignedUrl(d.file, 60))));
   test("non registra documenti che puntano ai file dell'altra sede", async () =>
     assert.ok(conErrore(await c().from("documents").insert({ client_id: d.cli, office_id: d.torino, nome: "x", storage_path: d.file }))));
+  test("non vede gli incassi dell'altra sede", async () => assert.ok(bloccato(await c().from("payments").select("*").eq("office_id", d.milano))));
+  test("non registra incassi su clienti dell'altra sede", async () => assert.ok(conErrore(await c().from("payments").insert({ client_id: d.cli, office_id: d.torino, importo: 1, anno: 0, numero_ricevuta: 0 }))));
+  test("non annulla incassi dell'altra sede", async () => assert.ok(bloccato(await c().from("payments").update({ annullato: true, annullato_motivo: "x" }).eq("id", d.pagamento).select())));
   test("non modifica l'altra sede", async () => assert.ok(bloccato(await c().from("offices").update({ nome: "HACK" }).eq("id", d.milano).select())));
   test("non cambia il numero WhatsApp della propria sede", async () => assert.ok(conErrore(await c().from("offices").update({ wa_phone_number_id: "RUBATO" }).eq("id", d.torino))));
   test("non attiva/disattiva la propria sede", async () => assert.ok(conErrore(await c().from("offices").update({ attiva: false }).eq("id", d.torino))));
@@ -107,6 +113,13 @@ describe("4. operatore oltre il proprio ruolo", () => {
   test("non riscrive messaggi WhatsApp", async () => assert.ok(conErrore(await c().from("whatsapp_messages").update({ testo: "falso" }).eq("office_id", d.milano))));
   test("non cambia il file di un documento", async () => assert.ok(conErrore(await c().from("documents").update({ storage_path: "altro" }).eq("id", d.doc))));
   test("non sposta documenti su altri clienti", async () => assert.ok(conErrore(await c().from("documents").update({ client_id: d.cli }).eq("id", d.doc))));
+  test("non modifica l'importo di un incasso", async () => assert.ok(conErrore(await c().from("payments").update({ importo: 1 }).eq("id", d.pagamento))));
+  test("non cancella un incasso", async () => assert.ok(bloccato(await c().from("payments").delete().eq("id", d.pagamento).select())));
+  test("non annulla un incasso (solo il titolare)", async () => assert.ok(bloccato(await c().from("payments").update({ annullato: true, annullato_motivo: "x" }).eq("id", d.pagamento).select())));
+  test("non sceglie da sé il numero di ricevuta", async () => {
+    const r = await c().from("payments").insert({ client_id: d.cli, office_id: d.milano, importo: 10, anno: 2000, numero_ricevuta: 999 }).select("numero_ricevuta, anno").single();
+    assert.ok(r.error || (r.data.numero_ricevuta !== 999 && r.data.anno !== 2000));
+  });
   test("non legge i token WhatsApp", async () => assert.ok(bloccato(await c().from("office_secrets").select("*"))));
   test("non modifica la sede", async () => assert.ok(bloccato(await c().from("offices").update({ nome: "x" }).eq("id", d.milano).select())));
   test("non modifica i modelli della sede", async () => assert.ok(bloccato(await c().from("document_templates").update({ corpo: "x" }).eq("office_id", d.milano).select())));
@@ -121,6 +134,10 @@ describe("5. integrità", () => {
   test("il messaggio WhatsApp è rimasto quello originale", async () => {
     const { data } = await admin.from("whatsapp_messages").select("testo").eq("wa_message_id", "orig-1").single();
     assert.equal(data.testo, "Messaggio originale");
+  });
+  test("l'incasso è rimasto intatto", async () => {
+    const { data } = await admin.from("payments").select("importo, annullato").eq("id", d.pagamento).single();
+    assert.deepEqual(data, { importo: 150, annullato: false });
   });
   test("il cliente non è stato modificato né spostato", async () => {
     const { data } = await admin.from("clients").select("nome, office_id").eq("id", d.cli).single();

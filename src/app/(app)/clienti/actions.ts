@@ -357,12 +357,20 @@ export async function eliminaDocumento(documentId: string, clientId: string) {
 // ---------------------------------------------------------------------
 // AI
 // ---------------------------------------------------------------------
+/** Riassunto di tutto il diario: generato dall'AI e salvato nella scheda del cliente. */
 export async function aiRiassunto(clientId: string) {
   await richiediProfilo();
   const supabase = await createClient();
   try {
-    const ctx = await caricaContestoCliente(supabase, clientId, 200);
-    return { testo: await riassuntoCliente(ctx, oggiISO()) };
+    const ctx = await caricaContestoCliente(supabase, clientId, 1000, true);
+    const testoRiassunto = await riassuntoCliente(ctx, oggiISO());
+    const { error } = await supabase
+      .from("clients")
+      .update({ ai_riassunto: testoRiassunto, ai_riassunto_at: new Date().toISOString(), ai_riassunto_note: ctx.note.length })
+      .eq("id", clientId);
+    if (error) return { errore: "Riassunto creato ma non salvato: " + error.message, testo: testoRiassunto };
+    revalidatePath(`/clienti/${clientId}`);
+    return { testo: testoRiassunto };
   } catch (e) {
     return { errore: messaggioErroreAi(e) };
   }
@@ -373,7 +381,7 @@ export async function aiDomanda(clientId: string, domanda: string) {
   if (!domanda.trim()) return { errore: "Scrivi una domanda" };
   const supabase = await createClient();
   try {
-    const ctx = await caricaContestoCliente(supabase, clientId, 200);
+    const ctx = await caricaContestoCliente(supabase, clientId, 1000, true);
     return { testo: await domandaSuCliente(ctx, domanda, oggiISO()) };
   } catch (e) {
     return { errore: messaggioErroreAi(e) };

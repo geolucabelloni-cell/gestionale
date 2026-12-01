@@ -133,14 +133,14 @@ isOneToOne: false
                   ]
                 },"cases": {
                   Row: {
-                    "client_id": string,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string
+                    "client_id": string,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id": string,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string
+                    "client_id": string,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string
+                    "client_id"?: string,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -235,14 +235,14 @@ isOneToOne: false
                   ]
                 },"clients": {
                   Row: {
-                    "cap": string | null,"citta": string | null,"cittadinanza": string | null,"codice": number,"codice_esterno": string | null,"codice_fiscale": string | null,"cognome": string,"consenso_privacy": boolean,"consenso_privacy_data": string | null,"created_at": string,"created_by": string | null,"data_nascita": string | null,"email": string | null,"id": string,"indirizzo": string | null,"lingua_preferita": string,"luogo_nascita": string | null,"nome": string,"note_generali": string | null,"office_id": string,"passaporto_numero": string | null,"passaporto_scadenza": string | null,"permesso_numero": string | null,"permesso_scadenza": string | null,"permesso_tipo": string | null,"search_text": string | null,"sesso": string | null,"stato_civile": string | null,"tags": (string)[],"telefono": string | null,"updated_at": string,"whatsapp_attivo": boolean
+                    "ai_riassunto": string | null,"ai_riassunto_at": string | null,"ai_riassunto_note": number | null,"cap": string | null,"citta": string | null,"cittadinanza": string | null,"codice": number,"codice_esterno": string | null,"codice_fiscale": string | null,"cognome": string,"consenso_privacy": boolean,"consenso_privacy_data": string | null,"created_at": string,"created_by": string | null,"data_nascita": string | null,"email": string | null,"id": string,"indirizzo": string | null,"lingua_preferita": string,"luogo_nascita": string | null,"nome": string,"note_generali": string | null,"office_id": string,"passaporto_numero": string | null,"passaporto_scadenza": string | null,"permesso_numero": string | null,"permesso_scadenza": string | null,"permesso_tipo": string | null,"search_text": string | null,"sesso": string | null,"stato_civile": string | null,"tags": (string)[],"telefono": string | null,"updated_at": string,"whatsapp_attivo": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome": string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome": string,"note_generali"?: string | null,"office_id": string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
+                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome": string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome": string,"note_generali"?: string | null,"office_id": string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
                   }
                   Update: {
-                    "cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome"?: string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome"?: string,"note_generali"?: string | null,"office_id"?: string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
+                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome"?: string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome"?: string,"note_generali"?: string | null,"office_id"?: string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
                   }
                   Relationships: [
                     {
@@ -394,6 +394,56 @@ isOneToOne: true
                   }
                   Relationships: [
                     
+                  ]
+                },"payments": {
+                  Row: {
+                    "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "anno": number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id": string,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo": number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
+                  }
+                  Update: {
+                    "anno"?: number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id"?: string,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo"?: number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta"?: number,"office_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "payments_annullato_da_fkey"
+      columns: ["annullato_da"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payments_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payments_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "scadenze_permessi"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payments_incassato_da_fkey"
+      columns: ["incassato_da"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payments_office_id_fkey"
+      columns: ["office_id"]
+isOneToOne: false
+      referencedRelation: "offices"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"profiles": {
                   Row: {
@@ -581,7 +631,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "direzione_msg": "in"|"out","origine_nota": "manuale"|"whatsapp"|"ai"|"sistema","priorita": "bassa"|"normale"|"alta","ruolo_utente": "admin_rete"|"titolare"|"operatore","stato_appuntamento": "programmato"|"confermato"|"completato"|"annullato"|"non_presentato","stato_attivita": "da_fare"|"fatto","stato_pratica": "aperta"|"in_attesa_documenti"|"presentata"|"in_lavorazione"|"conclusa_positiva"|"conclusa_negativa"|"archiviata"
+            "direzione_msg": "in"|"out","metodo_pagamento": "contanti"|"pos"|"bonifico"|"assegno"|"altro","origine_nota": "manuale"|"whatsapp"|"ai"|"sistema","priorita": "bassa"|"normale"|"alta","ruolo_utente": "admin_rete"|"titolare"|"operatore","stato_appuntamento": "programmato"|"confermato"|"completato"|"annullato"|"non_presentato","stato_attivita": "da_fare"|"fatto","stato_pratica": "aperta"|"in_attesa_documenti"|"presentata"|"in_lavorazione"|"conclusa_positiva"|"conclusa_negativa"|"archiviata"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -701,7 +751,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "direzione_msg": ["in", "out"],"origine_nota": ["manuale", "whatsapp", "ai", "sistema"],"priorita": ["bassa", "normale", "alta"],"ruolo_utente": ["admin_rete", "titolare", "operatore"],"stato_appuntamento": ["programmato", "confermato", "completato", "annullato", "non_presentato"],"stato_attivita": ["da_fare", "fatto"],"stato_pratica": ["aperta", "in_attesa_documenti", "presentata", "in_lavorazione", "conclusa_positiva", "conclusa_negativa", "archiviata"]
+            "direzione_msg": ["in", "out"],"metodo_pagamento": ["contanti", "pos", "bonifico", "assegno", "altro"],"origine_nota": ["manuale", "whatsapp", "ai", "sistema"],"priorita": ["bassa", "normale", "alta"],"ruolo_utente": ["admin_rete", "titolare", "operatore"],"stato_appuntamento": ["programmato", "confermato", "completato", "annullato", "non_presentato"],"stato_attivita": ["da_fare", "fatto"],"stato_pratica": ["aperta", "in_attesa_documenti", "presentata", "in_lavorazione", "conclusa_positiva", "conclusa_negativa", "archiviata"]
           }
         }
 } as const

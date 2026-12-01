@@ -34,3 +34,21 @@ test("numeri di telefono nel formato WhatsApp", () => {
   assert.equal(normalizzaTelefono("0033612345678"), "33612345678");
   assert.equal(normalizzaTelefono(""), null);
 });
+
+import { euro, importoInLettere, leggiImporto } from "@/lib/importi";
+
+test("importi: lettura, formato e lettere", () => {
+  assert.equal(leggiImporto("1.250,50"), 1250.5);
+  assert.equal(leggiImporto("€ 150"), 150);
+  assert.equal(leggiImporto("99.9"), 99.9);
+  assert.equal(leggiImporto("1.250"), 1250);
+  assert.equal(leggiImporto("12,345"), null);
+  assert.equal(leggiImporto("abc"), null);
+  assert.equal(euro(1250.5).replace(/\s/g, " "), "1.250,50 €");
+  assert.equal(importoInLettere(150), "centocinquanta/00");
+  assert.equal(importoInLettere(1250.5), "milleduecentocinquanta/50");
+  assert.equal(importoInLettere(21), "ventuno/00");
+  assert.equal(importoInLettere(188), "centottantotto/00");
+  assert.equal(importoInLettere(2000), "duemila/00");
+  assert.equal(importoInLettere(0.5), "zero/50");
+});
