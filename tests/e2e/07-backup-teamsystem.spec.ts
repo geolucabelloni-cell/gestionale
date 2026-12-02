@@ -30,6 +30,9 @@ test("backup TeamSystem: lettura dello ZIP, dati, documenti, ripresa senza doppi
   const { data: note } = await db.from("client_notes").select("numero, data_visita, testo").eq("client_id", gashi!.id).order("numero");
   expect(note!.map((n) => n.data_visita)).toEqual(["2021-01-05", "2022-01-14", "2022-02-20"]);
   expect(note![1].testo).toContain("[Sanatoria 2020] APERTURA PRATICA €800");
+  expect(note![2].testo).toContain("31.06.23 riga con data impossibile"); // data impossibile: resta nel testo, non blocca
+  const { data: sbagliata } = await db.from("tasks").select("scadenza").eq("titolo", "Data sbagliata in TeamSystem").single();
+  expect(sbagliata!.scadenza).toBeNull();
   const { data: docs } = await db.from("documents").select("nome, folder_id, origine").eq("client_id", gashi!.id);
   expect(docs!.map((d) => d.nome)).toEqual(["PASSAPORTO_GASHI.pdf"]);
   const { data: cartella } = await db.from("folders").select("nome, parent_id").eq("id", docs![0].folder_id!).single();

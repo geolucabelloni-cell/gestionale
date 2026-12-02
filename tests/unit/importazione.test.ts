@@ -26,6 +26,11 @@ test("date in vari formati", () => {
   assert.equal(dataIso("01.02.25"), "2025-02-01");
   assert.equal(dataIso("2025-3-4"), "2025-03-04");
   assert.equal(dataIso("32/01/2025"), null);
+  assert.equal(dataIso("31/06/2023"), null); // giugno ha 30 giorni
+  assert.equal(dataIso("2023-06-31"), null);
+  assert.equal(dataIso("29/02/2023"), null); // non bisestile
+  assert.equal(dataIso("29/02/2024"), "2024-02-29");
+  assert.equal(dataIso("1/2/123"), null);
   assert.equal(dataIso("abc"), null);
   assert.equal(dataIso(""), null);
 });

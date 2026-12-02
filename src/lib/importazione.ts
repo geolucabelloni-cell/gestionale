@@ -62,20 +62,28 @@ export function mappaturaAutomatica(tipo: TipoImport, intestazioni: string[]) {
   return mappa;
 }
 
-/** "31/12/2025", "31-12-25", "2025-12-31", "31/12/2025 10:30" → "2025-12-31" */
+/** Data esistente nel calendario (scarta ad esempio il 31 giugno o il 29 febbraio di un anno non bisestile). */
+function dataValida(anno: number, mese: number, giorno: number) {
+  const d = new Date(Date.UTC(anno, mese - 1, giorno));
+  return d.getUTCFullYear() === anno && d.getUTCMonth() === mese - 1 && d.getUTCDate() === giorno;
+}
+
+/** "31/12/2025", "31-12-25", "2025-12-31", "31/12/2025 10:30" → "2025-12-31"; null se non è una data vera */
 export function dataIso(v: string | null | undefined): string | null {
   if (!v) return null;
   const s = v.trim();
+  let anno: number, mese: number, giorno: number;
   let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
-  m = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})/);
   if (m) {
-    let anno = m[3];
-    if (anno.length === 2) anno = (Number(anno) > 40 ? "19" : "20") + anno;
-    const g = Number(m[1]);
-    const mese = Number(m[2]);
-    if (mese < 1 || mese > 12 || g < 1 || g > 31) return null;
-    return `${anno}-${String(mese).padStart(2, "0")}-${String(g).padStart(2, "0")}`;
+    [anno, mese, giorno] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  } else {
+    m = s.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})/);
+    if (!m) return null;
+    let a = m[3];
+    if (a.length === 2) a = (Number(a) > 40 ? "19" : "20") + a;
+    if (a.length !== 4) return null;
+    [anno, mese, giorno] = [Number(a), Number(m[2]), Number(m[1])];
   }
-  return null;
+  if (!dataValida(anno, mese, giorno)) return null;
+  return `${anno}-${String(mese).padStart(2, "0")}-${String(giorno).padStart(2, "0")}`;
 }

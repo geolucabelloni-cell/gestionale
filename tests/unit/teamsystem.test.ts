@@ -31,6 +31,8 @@ test("annotazioni divise in note datate", () => {
     { data: "2022-02-03", testo: "consegnati documenti\n01.01.70 data fittizia" },
   ]);
   assert.deepEqual(dividiAnnotazioni("", null), []);
+  // una data impossibile non blocca: la riga resta attaccata alla nota precedente
+  assert.deepEqual(dividiAnnotazioni("10.06.23 primo\n31.06.23 data sbagliata", null), [{ data: "2023-06-10", testo: "primo\n31.06.23 data sbagliata" }]);
 });
 
 test("percorsi dei documenti e ricevute PEC", () => {

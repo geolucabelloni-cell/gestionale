@@ -37,6 +37,7 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
   const [errore, setErrore] = useState<string | null>(null);
   const [mappe, setMappe] = useState<{ clienti: Mappa; pratiche: Mappa } | null>(null);
   const [esitoDati, setEsitoDati] = useState<string | null>(null);
+  const [scartati, setScartati] = useState<string[]>([]);
   const [docProgresso, setDocProgresso] = useState<{ fatti: number; totale: number; byte: number; byteTotali: number; saltati: number; errori: string[]; inizio: number; aggiornato: number } | null>(null);
   const [inCorso, setInCorso] = useState(false);
   const pausa = useRef(false);
@@ -104,54 +105,65 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
     }
   }
 
+  /**
+   * Esegue un blocco; se il database rifiuta il blocco lo divide a metà fino a isolare le righe difettose,
+   * che vengono saltate e segnalate: una riga sbagliata non ferma l'importazione.
+   */
+  async function aBlocchi<T, R extends { errore?: string; mappa?: Mappa | null; inseriti?: number }>(
+    lista: T[],
+    dimensione: number,
+    etichetta: string,
+    descrivi: (x: T) => string,
+    fn: (blocco: T[]) => Promise<R>,
+    scartati: string[],
+  ) {
+    const mappa: Mappa = {};
+    let inseriti = 0;
+    const esegui = async (blocco: T[]): Promise<void> => {
+      const r = await fn(blocco);
+      if (!r.errore) {
+        Object.assign(mappa, r.mappa ?? {});
+        inseriti += r.inseriti ?? 0;
+        return;
+      }
+      if (/disattivata|autorizzat|Sede non valida/i.test(r.errore)) throw new Error(r.errore);
+      if (blocco.length === 1) {
+        scartati.push(`${etichetta} – ${descrivi(blocco[0])}: ${r.errore}`);
+        return;
+      }
+      const meta = Math.ceil(blocco.length / 2);
+      await esegui(blocco.slice(0, meta));
+      await esegui(blocco.slice(meta));
+    };
+    for (let i = 0; i < lista.length; i += dimensione) {
+      setStato(`${etichetta}: ${Math.min(i + dimensione, lista.length).toLocaleString("it-IT")} di ${lista.length.toLocaleString("it-IT")}`);
+      await esegui(lista.slice(i, i + dimensione));
+    }
+    return { mappa, inseriti };
+  }
+
   async function importaDati() {
     if (!modello) return;
     setInCorso(true);
     setErrore(null);
+    setScartati([]);
+    const scarti: string[] = [];
     try {
-      const a = <T,>(l: T[], n: number) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
-      const clienti: Mappa = {};
-      let nuoviClienti = 0;
-      for (const [i, blocco] of a(modello.clienti, 400).entries()) {
-        setStato(`Clienti: ${Math.min((i + 1) * 400, modello.clienti.length)} di ${modello.clienti.length}`);
-        const r = await tsClienti(sede, blocco);
-        if (r.errore) throw new Error("Clienti: " + r.errore);
-        Object.assign(clienti, r.mappa);
-        nuoviClienti += r.inseriti ?? 0;
-      }
-      const pratiche: Mappa = {};
-      for (const [i, blocco] of a(modello.pratiche, 400).entries()) {
-        setStato(`Pratiche: ${Math.min((i + 1) * 400, modello.pratiche.length)} di ${modello.pratiche.length}`);
-        const r = await tsPratiche(sede, blocco, clienti);
-        if (r.errore) throw new Error("Pratiche: " + r.errore);
-        Object.assign(pratiche, r.mappa);
-      }
-      let note = 0;
-      for (const [i, blocco] of a(modello.note, 500).entries()) {
-        setStato(`Diario: ${Math.min((i + 1) * 500, modello.note.length)} di ${modello.note.length} note`);
-        const r = await tsNote(sede, blocco, clienti);
-        if (r.errore) throw new Error("Note: " + r.errore);
-        note += r.inseriti ?? 0;
-      }
-      let impegni = 0;
-      for (const [i, blocco] of a(modello.impegni, 500).entries()) {
-        setStato(`Impegni: ${Math.min((i + 1) * 500, modello.impegni.length)} di ${modello.impegni.length}`);
-        const r = await tsImpegni(sede, blocco, clienti, pratiche);
-        if (r.errore) throw new Error("Impegni: " + r.errore);
-        impegni += r.inseriti ?? 0;
-      }
-      let pagamenti = 0;
-      for (const [i, blocco] of a(modello.pagamenti, 100).entries()) {
-        setStato(`Pagamenti: ${Math.min((i + 1) * 100, modello.pagamenti.length)} di ${modello.pagamenti.length}`);
-        const r = await tsPagamenti(sede, blocco, clienti, pratiche);
-        if (r.errore) throw new Error("Pagamenti: " + r.errore);
-        pagamenti += r.inseriti ?? 0;
-      }
+      const c = await aBlocchi(modello.clienti, 400, "Clienti", (x) => x.nominativo, (b) => tsClienti(sede, b), scarti);
+      const clienti = c.mappa;
+      const p = await aBlocchi(modello.pratiche, 400, "Pratiche", (x) => `pratica ${x.codice}`, (b) => tsPratiche(sede, b, clienti), scarti);
+      const pratiche = p.mappa;
+      const n = await aBlocchi(modello.note, 500, "Diario", (x) => `nota del ${x.data}`, (b) => tsNote(sede, b, clienti), scarti);
+      const i = await aBlocchi(modello.impegni, 500, "Impegni", (x) => x.titolo, (b) => tsImpegni(sede, b, clienti, pratiche), scarti);
+      const g = await aBlocchi(modello.pagamenti, 100, "Pagamenti", (x) => `${x.importo} € del ${x.data}`, (b) => tsPagamenti(sede, b, clienti, pratiche), scarti);
       setMappe({ clienti, pratiche });
-      setEsitoDati(`Fatto: ${nuoviClienti} clienti nuovi, ${Object.keys(pratiche).length} pratiche, ${note} note, ${impegni} impegni, ${pagamenti} pagamenti (quelli già importati in precedenza sono stati saltati).`);
+      setEsitoDati(
+        `Fatto: ${c.inseriti} clienti nuovi, ${Object.keys(pratiche).length} pratiche, ${n.inseriti} note, ${i.inseriti} impegni, ${g.inseriti} pagamenti (quelli già importati in precedenza sono stati saltati)${scarti.length ? `. ${scarti.length} righe con dati non validi sono state saltate: vedi l'elenco.` : "."}`,
+      );
     } catch (e) {
       setErrore(e instanceof Error ? e.message : "Errore");
     } finally {
+      setScartati(scarti);
       setStato(null);
       setInCorso(false);
     }
@@ -376,6 +388,16 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
             <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
               <CheckCircle2 size={15} className="mr-1 inline" /> {esitoDati}
             </p>
+          )}
+          {scartati.length > 0 && (
+            <details className="text-sm text-amber-800">
+              <summary className="cursor-pointer">{scartati.length} righe saltate perché contengono dati non validi</summary>
+              <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5 text-xs">
+                {scartati.slice(0, 500).map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
+            </details>
           )}
           <button className="btn-primary" disabled={inCorso} onClick={() => void importaDati()}>
             {mappe ? "Ripeti l'importazione dei dati" : "Importa i dati"}
