@@ -87,6 +87,11 @@ describe("3. titolare di un'altra sede", () => {
     assert.ok(bloccato(r));
   });
   test("la ricerca nel diario non trova note dell'altra sede", async () => assert.ok(bloccato(await c().rpc("cerca_clienti", { termini: ["riservata"], nel_diario: true }))));
+  test("non aggiunge etichette ai clienti dell'altra sede", async () => {
+    const r = await c().rpc("aggiungi_etichette", { dati: [{ id: d.cli, tags: ["HACK"] }] });
+    const { data } = await admin.from("clients").select("tags").eq("id", d.cli).single();
+    assert.ok(!data.tags.includes("HACK") && (r.error || r.data === 0));
+  });
   test("non modifica clienti dell'altra sede", async () => assert.ok(bloccato(await c().from("clients").update({ nome: "HACK" }).eq("id", d.cli).select())));
   test("non sposta clienti nella propria sede", async () => assert.ok(bloccato(await c().from("clients").update({ office_id: d.torino }).eq("id", d.cli).select())));
   test("non scrive note sui clienti dell'altra sede", async () => assert.ok(conErrore(await c().from("client_notes").insert({ client_id: d.cli, office_id: d.torino, numero: 0, testo: "x" }))));
@@ -145,6 +150,13 @@ describe("5. integrità", () => {
   test("l'incasso è rimasto intatto", async () => {
     const { data } = await admin.from("payments").select("importo, annullato").eq("id", d.pagamento).single();
     assert.deepEqual(data, { importo: 150, annullato: false });
+  });
+  test("le etichette si aggiungono senza doppioni (sede centrale)", async () => {
+    await d.adm.rpc("aggiungi_etichette", { dati: [{ id: d.cli, tags: ["1922SS", "1922SS"] }] });
+    const r = await d.adm.rpc("aggiungi_etichette", { dati: [{ id: d.cli, tags: ["1922SS"] }] });
+    const { data } = await admin.from("clients").select("tags").eq("id", d.cli).single();
+    assert.deepEqual(data.tags, ["1922SS"]);
+    assert.equal(r.data, 0);
   });
   test("il cliente non è stato modificato né spostato", async () => {
     const { data } = await admin.from("clients").select("nome, office_id").eq("id", d.cli).single();

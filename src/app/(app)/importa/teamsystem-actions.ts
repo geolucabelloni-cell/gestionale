@@ -284,3 +284,14 @@ export async function tsRegistraDocumenti(
     return errore(e);
   }
 }
+
+/** Aggiunge ai clienti le etichette ricavate dai codici pratica (es. 1922 → "1922SS"), senza doppioni. */
+export async function tsEtichette(officeId: string, voci: { id: string; tags: string[] }[]): Promise<Esito<null>> {
+  try {
+    const { supabase } = await autorizza(officeId);
+    const { data, error } = await supabase.rpc("aggiungi_etichette", { dati: voci });
+    return error ? { errore: error.message } : { inseriti: data ?? 0 };
+  } catch (e) {
+    return errore(e);
+  }
+}

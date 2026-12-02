@@ -625,7 +625,10 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "can_access_office":
+            "aggiungi_etichette":
+{ Args: { "dati": Json }; Returns: number
+                           },
+"can_access_office":
 { Args: { "target": string }; Returns: boolean
                            },
 "cerca_clienti":
