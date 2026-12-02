@@ -4,6 +4,7 @@ import { importazioneAttiva } from "@/lib/impostazioni";
 import { createClient } from "@/lib/supabase/server";
 import { aiDisponibile } from "@/lib/ai/claude";
 import { Importatore } from "./importatore";
+import { ImportaBackup } from "./importa-backup";
 
 export default async function ImportaPage() {
   const p = await richiediRuolo("admin_rete");
@@ -16,10 +17,16 @@ export default async function ImportaPage() {
       <div>
         <h1 className="text-2xl font-semibold">Importa da TeamSystem</h1>
         <p className="text-sm text-slate-500">
-          Esporta da TeamSystem anagrafiche e note in formato CSV e caricale qui. I documenti non sono nel CSV: si possono caricare nelle cartelle del cliente (anche più file insieme, l&apos;AI li smista).
+          Carica il file ZIP del backup di TeamSystem: clienti, pratiche, diario, impegni, pagamenti e documenti vengono importati ciascuno al suo posto.
         </p>
       </div>
-      <Importatore sedi={ordinate} aiAttiva={aiDisponibile()} />
+      <ImportaBackup sedi={ordinate} />
+      <details className="card p-5">
+        <summary className="cursor-pointer text-sm font-medium text-slate-500">Avanzato: importa singoli file CSV (anagrafiche o note) con colonne da abbinare</summary>
+        <div className="mt-4">
+          <Importatore sedi={ordinate} aiAttiva={aiDisponibile()} />
+        </div>
+      </details>
     </div>
   );
 }

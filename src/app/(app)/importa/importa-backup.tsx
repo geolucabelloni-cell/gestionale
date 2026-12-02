@@ -1,0 +1,447 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import Papa from "papaparse";
+import { BlobReader, BlobWriter, TextWriter, ZipReader, configure, type Entry, type FileEntry } from "@zip.js/zip.js";
+import { Archive, CheckCircle2, Pause, Play, AlertTriangle, Database, FileStack } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
+import { abbinaDocumento, costruisciModello, daEscludere, isRicevutaPec, tipoMime, type ModelloTS, type OrdineNomi, type Riga } from "@/lib/teamsystem";
+import { tsCartelle, tsClienti, tsDocumentiPresenti, tsImpegni, tsNote, tsPagamenti, tsPratiche, tsRegistraDocumenti } from "./teamsystem-actions";
+
+configure({ useWebWorkers: false });
+
+const FOGLI = ["Anagrafiche", "Pratiche", "Documenti", "Impegni", "Movimenti"] as const;
+const MAX_FILE = 50 * 1024 * 1024;
+const PARALLELI = 4;
+type Mappa = Record<string, string>;
+type DocDaCaricare = { entry: FileEntry; codice: string; nome: string; chiaveCliente: string; codicePratica: string | null; titolo: string | null; dimensione: number };
+
+const mb = (b: number) => (b / 1024 / 1024).toLocaleString("it-IT", { maximumFractionDigits: 0 }) + " MB";
+const nomeSicuro = (n: string) => n.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9._ -]/g, "").replace(/\s+/g, "_").slice(0, 120) || "file";
+const oggi = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+
+async function leggiCsv(entry: FileEntry): Promise<Riga[]> {
+  let testo = await entry.getData(new TextWriter("utf-8"));
+  if (testo.includes("�")) testo = await entry.getData(new TextWriter("windows-1252"));
+  return Papa.parse<Riga>(testo, { header: true, delimiter: ";", skipEmptyLines: "greedy", transformHeader: (h) => h.trim() }).data;
+}
+
+export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }) {
+  const [sede, setSede] = useState(sedi[0]?.id ?? "");
+  const [file, setFile] = useState<File | null>(null);
+  const [csv, setCsv] = useState<Record<(typeof FOGLI)[number], Riga[]> | null>(null);
+  const [voci, setVoci] = useState<FileEntry[]>([]);
+  const [ordine, setOrdine] = useState<OrdineNomi>("cognome_nome");
+  const [saltaPec, setSaltaPec] = useState(false);
+  const [stato, setStato] = useState<string | null>(null);
+  const [errore, setErrore] = useState<string | null>(null);
+  const [mappe, setMappe] = useState<{ clienti: Mappa; pratiche: Mappa } | null>(null);
+  const [esitoDati, setEsitoDati] = useState<string | null>(null);
+  const [docProgresso, setDocProgresso] = useState<{ fatti: number; totale: number; byte: number; byteTotali: number; saltati: number; errori: string[]; inizio: number; aggiornato: number } | null>(null);
+  const [inCorso, setInCorso] = useState(false);
+  const pausa = useRef(false);
+  const [inPausa, setInPausa] = useState(false);
+
+  const modello: ModelloTS | null = useMemo(() => (csv ? costruisciModello({ anagrafiche: csv.Anagrafiche, pratiche: csv.Pratiche, documenti: csv.Documenti, impegni: csv.Impegni, movimenti: csv.Movimenti }, ordine, oggi()) : null), [csv, ordine]);
+
+  const documenti = useMemo(() => {
+    if (!modello) return null;
+    const perCodice = new Map(modello.pratiche.map((p) => [p.codice, p]));
+    const abbinati: DocDaCaricare[] = [];
+    let pec = 0,
+      esclusi = 0,
+      orfani = 0,
+      troppoGrandi = 0;
+    for (const e of voci) {
+      const a = abbinaDocumento(modello, e.filename, perCodice);
+      if (!a) continue;
+      if (daEscludere(a.nome)) {
+        esclusi++;
+        continue;
+      }
+      if (!a.chiaveCliente) {
+        orfani++;
+        continue;
+      }
+      if (e.uncompressedSize > MAX_FILE) {
+        troppoGrandi++;
+        continue;
+      }
+      if (isRicevutaPec(a.nome)) {
+        pec++;
+        if (saltaPec) continue;
+      }
+      abbinati.push({ entry: e, codice: a.codice, nome: a.nome, chiaveCliente: a.chiaveCliente, codicePratica: a.codicePratica, titolo: a.titolo, dimensione: e.uncompressedSize });
+    }
+    return { abbinati, pec, esclusi, orfani, troppoGrandi, byte: abbinati.reduce((s, d) => s + d.dimensione, 0) };
+  }, [modello, voci, saltaPec]);
+
+  async function apriZip(f: File) {
+    setErrore(null);
+    setCsv(null);
+    setMappe(null);
+    setEsitoDati(null);
+    setDocProgresso(null);
+    setStato("Lettura dell'indice dello ZIP…");
+    try {
+      const lettore = new ZipReader(new BlobReader(f));
+      const tutte: Entry[] = await lettore.getEntries();
+      const file = tutte.filter((e): e is FileEntry => !e.directory);
+      const fogli = {} as Record<(typeof FOGLI)[number], Riga[]>;
+      for (const nome of FOGLI) {
+        const e = file.find((x) => new RegExp(`(^|/)dati/${nome}\\.csv$`, "i").test(x.filename));
+        if (!e) throw new Error(`Nel backup manca dati/${nome}.csv: è il backup completo di TeamSystem?`);
+        setStato(`Lettura di ${nome}.csv…`);
+        fogli[nome] = await leggiCsv(e);
+      }
+      setFile(f);
+      setVoci(file.filter((e) => /(^|\/)documenti\//i.test(e.filename)));
+      setCsv(fogli);
+      setStato(null);
+    } catch (e) {
+      setStato(null);
+      setErrore(e instanceof Error ? e.message : "ZIP non leggibile");
+    }
+  }
+
+  async function importaDati() {
+    if (!modello) return;
+    setInCorso(true);
+    setErrore(null);
+    try {
+      const a = <T,>(l: T[], n: number) => Array.from({ length: Math.ceil(l.length / n) }, (_, i) => l.slice(i * n, i * n + n));
+      const clienti: Mappa = {};
+      let nuoviClienti = 0;
+      for (const [i, blocco] of a(modello.clienti, 400).entries()) {
+        setStato(`Clienti: ${Math.min((i + 1) * 400, modello.clienti.length)} di ${modello.clienti.length}`);
+        const r = await tsClienti(sede, blocco);
+        if (r.errore) throw new Error("Clienti: " + r.errore);
+        Object.assign(clienti, r.mappa);
+        nuoviClienti += r.inseriti ?? 0;
+      }
+      const pratiche: Mappa = {};
+      for (const [i, blocco] of a(modello.pratiche, 400).entries()) {
+        setStato(`Pratiche: ${Math.min((i + 1) * 400, modello.pratiche.length)} di ${modello.pratiche.length}`);
+        const r = await tsPratiche(sede, blocco, clienti);
+        if (r.errore) throw new Error("Pratiche: " + r.errore);
+        Object.assign(pratiche, r.mappa);
+      }
+      let note = 0;
+      for (const [i, blocco] of a(modello.note, 500).entries()) {
+        setStato(`Diario: ${Math.min((i + 1) * 500, modello.note.length)} di ${modello.note.length} note`);
+        const r = await tsNote(sede, blocco, clienti);
+        if (r.errore) throw new Error("Note: " + r.errore);
+        note += r.inseriti ?? 0;
+      }
+      let impegni = 0;
+      for (const [i, blocco] of a(modello.impegni, 500).entries()) {
+        setStato(`Impegni: ${Math.min((i + 1) * 500, modello.impegni.length)} di ${modello.impegni.length}`);
+        const r = await tsImpegni(sede, blocco, clienti, pratiche);
+        if (r.errore) throw new Error("Impegni: " + r.errore);
+        impegni += r.inseriti ?? 0;
+      }
+      let pagamenti = 0;
+      for (const [i, blocco] of a(modello.pagamenti, 100).entries()) {
+        setStato(`Pagamenti: ${Math.min((i + 1) * 100, modello.pagamenti.length)} di ${modello.pagamenti.length}`);
+        const r = await tsPagamenti(sede, blocco, clienti, pratiche);
+        if (r.errore) throw new Error("Pagamenti: " + r.errore);
+        pagamenti += r.inseriti ?? 0;
+      }
+      setMappe({ clienti, pratiche });
+      setEsitoDati(`Fatto: ${nuoviClienti} clienti nuovi, ${Object.keys(pratiche).length} pratiche, ${note} note, ${impegni} impegni, ${pagamenti} pagamenti (quelli già importati in precedenza sono stati saltati).`);
+    } catch (e) {
+      setErrore(e instanceof Error ? e.message : "Errore");
+    } finally {
+      setStato(null);
+      setInCorso(false);
+    }
+  }
+
+  async function importaDocumenti() {
+    if (!documenti || !mappe) return;
+    setInCorso(true);
+    setErrore(null);
+    pausa.current = false;
+    setInPausa(false);
+    const supabase = createClient();
+    const tutti = documenti.abbinati.filter((d) => mappe.clienti["ts:" + d.chiaveCliente]);
+    // salta quelli già caricati in una sessione precedente
+    setStato("Controllo dei documenti già importati…");
+    const presenti = new Set<string>();
+    for (let i = 0; i < tutti.length; i += 1000) {
+      const r = await tsDocumentiPresenti(sede, tutti.slice(i, i + 1000).map((d) => d.codice));
+      if (r.errore) {
+        setErrore(r.errore);
+        setInCorso(false);
+        setStato(null);
+        return;
+      }
+      r.mappa!.forEach((c) => presenti.add(c));
+    }
+    const coda = tutti.filter((d) => !presenti.has(d.codice));
+    const prog = { fatti: tutti.length - coda.length, totale: tutti.length, byte: 0, byteTotali: coda.reduce((s, d) => s + d.dimensione, 0), saltati: 0, errori: [] as string[], inizio: Date.now(), aggiornato: Date.now() };
+    setDocProgresso({ ...prog });
+    setStato(null);
+
+    const cartelle: Mappa = {};
+    const registrare: Parameters<typeof tsRegistraDocumenti>[1] = [];
+    const svuota = async () => {
+      if (!registrare.length) return;
+      const lotto = registrare.splice(0, registrare.length);
+      const r = await tsRegistraDocumenti(sede, lotto);
+      if (r.errore) prog.errori.push(`Registrazione di ${lotto.length} documenti: ${r.errore}`);
+    };
+
+    let indice = 0;
+    const lavora = async () => {
+      while (indice < coda.length && !pausa.current) {
+        const blocco = coda.slice(indice, indice + 40);
+        indice += blocco.length;
+        // cartelle necessarie per questo blocco
+        const servono = blocco
+          .map((d) => ({ clientId: mappe.clienti["ts:" + d.chiaveCliente], chiave: `${d.chiaveCliente}|${d.codicePratica ?? ""}`, nomePratica: d.codicePratica ? `Pratica ${d.codicePratica}` : null }))
+          .filter((x) => !cartelle[x.chiave]);
+        if (servono.length) {
+          const r = await tsCartelle(sede, [...new Map(servono.map((s) => [s.chiave, s])).values()]);
+          if (r.errore) prog.errori.push("Cartelle: " + r.errore);
+          else Object.assign(cartelle, r.mappa);
+        }
+        for (const d of blocco) {
+          if (pausa.current) break;
+          const clientId = mappe.clienti["ts:" + d.chiaveCliente];
+          const mime = tipoMime(d.nome);
+          const nome = d.nome.replace(/\.(\w+)_(\d+_?)?$/, ".$1"); // "file.pdf_" / "file.pdf_1_" → "file.pdf"
+          const percorso = `${sede}/${clientId}/ts-${d.codice}-${nomeSicuro(nome)}`;
+          try {
+            const blob = await d.entry.getData(new BlobWriter(mime));
+            const up = await supabase.storage.from("documenti").upload(percorso, blob, { contentType: mime });
+            if (up.error && !/exists|Duplicate/i.test(up.error.message)) throw up.error;
+            registrare.push({ codice: d.codice, clientId, folderId: cartelle[`${d.chiaveCliente}|${d.codicePratica ?? ""}`] ?? null, nome, storagePath: percorso, mime, dimensione: d.dimensione, titolo: d.titolo });
+            prog.byte += d.dimensione;
+            prog.fatti++;
+          } catch (e) {
+            prog.saltati++;
+            if (prog.errori.length < 200) prog.errori.push(`${d.nome}: ${e instanceof Error ? e.message : "errore"}`);
+          }
+          if (registrare.length >= 25) await svuota();
+          prog.aggiornato = Date.now();
+          setDocProgresso({ ...prog, errori: [...prog.errori] });
+        }
+      }
+    };
+
+    // blocca lo spegnimento dello schermo durante il caricamento, se il browser lo consente
+    let blocco: { release: () => Promise<void> } | null = null;
+    try {
+      blocco = await (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request("screen") ?? null;
+    } catch {
+      /* non disponibile */
+    }
+    await Promise.all(Array.from({ length: PARALLELI }, lavora));
+    await svuota();
+    await blocco?.release().catch(() => undefined);
+    setDocProgresso({ ...prog, errori: [...prog.errori] });
+    setInCorso(false);
+  }
+
+  const percentuale = docProgresso ? Math.round((docProgresso.fatti / Math.max(1, docProgresso.totale)) * 100) : 0;
+  const stima = (() => {
+    if (!docProgresso || docProgresso.byte < 5 * 1024 * 1024) return null;
+    const secondi = (docProgresso.aggiornato - docProgresso.inizio) / 1000;
+    const resto = ((docProgresso.byteTotali - docProgresso.byte) / docProgresso.byte) * secondi;
+    return resto > 3600 ? `circa ${Math.round(resto / 3600)} ore` : `circa ${Math.max(1, Math.round(resto / 60))} minuti`;
+  })();
+
+  return (
+    <div className="space-y-5">
+      <section className="card space-y-3 p-5">
+        <h2 className="flex items-center gap-2 font-semibold">
+          <Archive size={18} /> 1. Scegli il file ZIP del backup
+        </h2>
+        <p className="text-sm text-slate-600">Non serve estrarlo: il gestionale legge direttamente lo ZIP dal tuo computer, che deve restare acceso con questa pagina aperta fino alla fine.</p>
+        {sedi.length > 1 && (
+          <div className="max-w-sm">
+            <label className="label">Sede in cui importare</label>
+            <select className="input" value={sede} onChange={(e) => setSede(e.target.value)} disabled={inCorso || !!mappe}>
+              {sedi.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <label className={`btn-secondary cursor-pointer ${inCorso ? "pointer-events-none opacity-50" : ""}`}>
+          <Archive size={16} /> {file ? `Cambia file (${file.name})` : "Scegli il file .zip"}
+          <input type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => e.target.files?.[0] && apriZip(e.target.files[0])} />
+        </label>
+        {stato && <p className="animate-pulse text-sm text-brand-700">{stato}</p>}
+        {errore && <p className="text-sm text-red-600">{errore}</p>}
+      </section>
+
+      {modello && documenti && (
+        <section className="card space-y-4 p-5">
+          <h2 className="font-semibold">2. Cosa contiene il backup</h2>
+          <div className="grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+            {[
+              ["Clienti", modello.clienti.length],
+              ["Pratiche", modello.pratiche.length],
+              ["Note del diario", modello.note.length],
+              ["Impegni", modello.impegni.length],
+              ["Pagamenti", modello.pagamenti.length],
+              ["Documenti", documenti.abbinati.length],
+            ].map(([k, n]) => (
+              <div key={k} className="rounded-lg bg-slate-50 p-3">
+                <div className="text-xl font-semibold">{Number(n).toLocaleString("it-IT")}</div>
+                <div className="text-xs text-slate-500">{k}</div>
+              </div>
+            ))}
+          </div>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">
+            <li>
+              {modello.clienti.filter((c) => c.daCodiceFiscale).length} nomi divisi in cognome/nome grazie al codice fiscale; {modello.clienti.filter((c) => !c.daCodiceFiscale).length} secondo l&apos;ordine scelto qui sotto.
+            </li>
+            <li>{modello.clienti.filter((c) => c.soloDaPratiche).length} clienti presenti solo nelle pratiche (senza anagrafica): saranno creati con l&apos;etichetta «da completare».</li>
+            <li>
+              Documenti: {mb(documenti.byte)} da caricare · {documenti.pec} ricevute PEC · {documenti.orfani} senza cliente (non importati) · {documenti.esclusi} file di sistema esclusi
+              {documenti.troppoGrandi > 0 && ` · ${documenti.troppoGrandi} oltre 50 MB (esclusi)`}
+            </li>
+          </ul>
+
+          <div className="flex flex-wrap gap-6 text-sm">
+            <fieldset className="space-y-1">
+              <legend className="label">Nomi senza codice fiscale</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" checked={ordine === "cognome_nome"} onChange={() => setOrdine("cognome_nome")} disabled={!!mappe} /> COGNOME NOME (es. «GASHI ARDIONIS»)
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" checked={ordine === "nome_cognome"} onChange={() => setOrdine("nome_cognome")} disabled={!!mappe} /> Nome Cognome (es. «Noureddine Aabdou»)
+              </label>
+            </fieldset>
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={saltaPec} onChange={(e) => setSaltaPec(e.target.checked)} disabled={inCorso} />
+              <span>
+                Non importare le ricevute PEC di accettazione/consegna ({documenti.pec})
+                <br />
+                <span className="text-xs text-slate-500">Le PEC inviate vengono importate comunque.</span>
+              </span>
+            </label>
+          </div>
+
+          <details className="text-sm">
+            <summary className="cursor-pointer text-brand-700">Anteprima dei primi 15 clienti</summary>
+            <table className="mt-2 w-full text-xs">
+              <thead className="text-left text-slate-500">
+                <tr>
+                  <th className="py-1">In TeamSystem</th>
+                  <th>Cognome</th>
+                  <th>Nome</th>
+                  <th>Codice fiscale</th>
+                  <th>Telefono</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {modello.clienti.slice(0, 15).map((c) => (
+                  <tr key={c.chiave}>
+                    <td className="py-1">{c.nominativo}</td>
+                    <td className="font-medium">{c.cognome}</td>
+                    <td>{c.nome}</td>
+                    <td>{c.codice_fiscale ?? "—"}</td>
+                    <td>{c.telefono ? "+" + c.telefono : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+          {modello.avvisi.length > 0 && (
+            <details className="text-sm text-amber-800">
+              <summary className="cursor-pointer">{modello.avvisi.length} avvisi</summary>
+              <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5 text-xs">
+                {modello.avvisi.slice(0, 300).map((a, i) => (
+                  <li key={i}>{a}</li>
+                ))}
+              </ul>
+            </details>
+          )}
+        </section>
+      )}
+
+      {modello && (
+        <section className="card space-y-3 p-5">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <Database size={18} /> 3. Importa i dati
+          </h2>
+          <p className="text-sm text-slate-600">Clienti, pratiche, diario, impegni e pagamenti. Richiede pochi minuti. Si può ripetere: ciò che è già stato importato viene saltato.</p>
+          {esitoDati && (
+            <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+              <CheckCircle2 size={15} className="mr-1 inline" /> {esitoDati}
+            </p>
+          )}
+          <button className="btn-primary" disabled={inCorso} onClick={() => void importaDati()}>
+            {mappe ? "Ripeti l'importazione dei dati" : "Importa i dati"}
+          </button>
+        </section>
+      )}
+
+      {modello && documenti && (
+        <section className={`card space-y-3 p-5 ${mappe ? "" : "opacity-60"}`}>
+          <h2 className="flex items-center gap-2 font-semibold">
+            <FileStack size={18} /> 4. Importa i documenti
+          </h2>
+          <p className="text-sm text-slate-600">
+            {documenti.abbinati.length.toLocaleString("it-IT")} file ({mb(documenti.byte)}) nella cartella «TeamSystem» di ogni cliente, una sottocartella per pratica. Dipende dalla velocità della connessione:
+            può richiedere alcune ore. Puoi mettere in pausa, chiudere e riprendere un altro giorno (prima ripeti il passo 3): i file già caricati vengono saltati.
+          </p>
+          {!mappe && <p className="text-sm text-amber-700">Prima completa il passo 3.</p>}
+          {docProgresso && (
+            <div className="space-y-2">
+              <div className="h-3 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full bg-brand-500 transition-all" style={{ width: `${percentuale}%` }} />
+              </div>
+              <p className="text-sm text-slate-700">
+                {docProgresso.fatti.toLocaleString("it-IT")} di {docProgresso.totale.toLocaleString("it-IT")} ({percentuale}%) · {mb(docProgresso.byte)} caricati in questa sessione
+                {inCorso && stima && ` · mancano ${stima}`}
+                {docProgresso.saltati > 0 && ` · ${docProgresso.saltati} non caricati`}
+              </p>
+              {!inCorso && docProgresso.fatti + docProgresso.saltati >= docProgresso.totale && (
+                <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+                  <CheckCircle2 size={15} className="mr-1 inline" /> Importazione dei documenti completata.
+                </p>
+              )}
+              {docProgresso.errori.length > 0 && (
+                <details className="text-xs text-amber-800">
+                  <summary className="cursor-pointer">
+                    <AlertTriangle size={13} className="mr-1 inline" /> {docProgresso.errori.length} problemi (si possono riprovare ripetendo l&apos;importazione)
+                  </summary>
+                  <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5">
+                    {docProgresso.errori.map((e, i) => (
+                      <li key={i}>{e}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+          <div className="flex gap-2">
+            {!inCorso || !docProgresso ? (
+              <button className="btn-primary" disabled={!mappe || inCorso} onClick={() => void importaDocumenti()}>
+                <Play size={16} /> {docProgresso ? "Riprendi / riprova" : "Importa i documenti"}
+              </button>
+            ) : (
+              <button
+                className="btn-secondary"
+                disabled={inPausa}
+                onClick={() => {
+                  pausa.current = true;
+                  setInPausa(true);
+                }}
+              >
+                <Pause size={16} /> {inPausa ? "Sto completando i file in corso…" : "Pausa"}
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "appointments": {
                   Row: {
-                    "client_id": string | null,"created_at": string,"created_by": string | null,"fine": string,"id": string,"inizio": string,"luogo": string,"nominativo": string | null,"note": string | null,"office_id": string,"operatore_id": string | null,"stato": Database["public"]['Enums']["stato_appuntamento"],"telefono": string | null,"tipo": string,"titolo": string
+                    "client_id": string | null,"codice_esterno": string | null,"created_at": string,"created_by": string | null,"fine": string,"id": string,"inizio": string,"luogo": string,"nominativo": string | null,"note": string | null,"office_id": string,"operatore_id": string | null,"stato": Database["public"]['Enums']["stato_appuntamento"],"telefono": string | null,"tipo": string,"titolo": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine": string,"id"?: string,"inizio": string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo": string
+                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine": string,"id"?: string,"inizio": string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo": string
                   }
                   Update: {
-                    "client_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine"?: string,"id"?: string,"inizio"?: string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo"?: string
+                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine"?: string,"id"?: string,"inizio"?: string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo"?: string
                   }
                   Relationships: [
                     {
@@ -133,14 +133,14 @@ isOneToOne: false
                   ]
                 },"cases": {
                   Row: {
-                    "client_id": string,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string
+                    "client_id": string,"codice_esterno": string | null,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id": string,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string
+                    "client_id": string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string
+                    "client_id"?: string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -191,14 +191,14 @@ isOneToOne: false
                   ]
                 },"client_notes": {
                   Row: {
-                    "author_id": string | null,"client_id": string,"created_at": string,"data_visita": string,"id": string,"numero": number,"office_id": string,"origine": Database["public"]['Enums']["origine_nota"],"rettifica_di": string | null,"testo": string
+                    "author_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data_visita": string,"id": string,"numero": number,"office_id": string,"origine": Database["public"]['Enums']["origine_nota"],"rettifica_di": string | null,"testo": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id"?: string | null,"client_id": string,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero": number,"office_id": string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo": string
+                    "author_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero": number,"office_id": string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo": string
                   }
                   Update: {
-                    "author_id"?: string | null,"client_id"?: string,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero"?: number,"office_id"?: string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo"?: string
+                    "author_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero"?: number,"office_id"?: string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo"?: string
                   }
                   Relationships: [
                     {
@@ -281,14 +281,14 @@ isOneToOne: false
                   ]
                 },"documents": {
                   Row: {
-                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null
+                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null
                   }
                   Update: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -417,14 +417,14 @@ isOneToOne: true
                   ]
                 },"payments": {
                   Row: {
-                    "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
+                    "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "anno": number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id": string,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo": number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
+                    "anno": number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo": number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
                   }
                   Update: {
-                    "anno"?: number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id"?: string,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo"?: number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta"?: number,"office_id"?: string
+                    "anno"?: number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo"?: number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta"?: number,"office_id"?: string
                   }
                   Relationships: [
                     {
@@ -487,14 +487,14 @@ isOneToOne: false
                   ]
                 },"tasks": {
                   Row: {
-                    "assegnato_a": string | null,"case_id": string | null,"client_id": string | null,"completato_at": string | null,"completato_da": string | null,"created_at": string,"created_by": string | null,"descrizione": string | null,"id": string,"office_id": string,"origine": string,"priorita": Database["public"]['Enums']["priorita"],"scadenza": string | null,"stato": Database["public"]['Enums']["stato_attivita"],"titolo": string
+                    "assegnato_a": string | null,"case_id": string | null,"client_id": string | null,"codice_esterno": string | null,"completato_at": string | null,"completato_da": string | null,"created_at": string,"created_by": string | null,"descrizione": string | null,"id": string,"office_id": string,"origine": string,"priorita": Database["public"]['Enums']["priorita"],"scadenza": string | null,"stato": Database["public"]['Enums']["stato_attivita"],"titolo": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assegnato_a"?: string | null,"case_id"?: string | null,"client_id"?: string | null,"completato_at"?: string | null,"completato_da"?: string | null,"created_at"?: string,"created_by"?: string | null,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"origine"?: string,"priorita"?: Database["public"]['Enums']["priorita"],"scadenza"?: string | null,"stato"?: Database["public"]['Enums']["stato_attivita"],"titolo": string
+                    "assegnato_a"?: string | null,"case_id"?: string | null,"client_id"?: string | null,"codice_esterno"?: string | null,"completato_at"?: string | null,"completato_da"?: string | null,"created_at"?: string,"created_by"?: string | null,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"origine"?: string,"priorita"?: Database["public"]['Enums']["priorita"],"scadenza"?: string | null,"stato"?: Database["public"]['Enums']["stato_attivita"],"titolo": string
                   }
                   Update: {
-                    "assegnato_a"?: string | null,"case_id"?: string | null,"client_id"?: string | null,"completato_at"?: string | null,"completato_da"?: string | null,"created_at"?: string,"created_by"?: string | null,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"origine"?: string,"priorita"?: Database["public"]['Enums']["priorita"],"scadenza"?: string | null,"stato"?: Database["public"]['Enums']["stato_attivita"],"titolo"?: string
+                    "assegnato_a"?: string | null,"case_id"?: string | null,"client_id"?: string | null,"codice_esterno"?: string | null,"completato_at"?: string | null,"completato_da"?: string | null,"created_at"?: string,"created_by"?: string | null,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"origine"?: string,"priorita"?: Database["public"]['Enums']["priorita"],"scadenza"?: string | null,"stato"?: Database["public"]['Enums']["stato_attivita"],"titolo"?: string
                   }
                   Relationships: [
                     {
