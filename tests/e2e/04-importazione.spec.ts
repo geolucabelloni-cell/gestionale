@@ -20,6 +20,7 @@ test("importazione nascosta finché la sede centrale non la accende", async ({ p
 test("importazione CSV da TeamSystem: anagrafiche, aggiornamento senza duplicati, note in ordine", async ({ page }) => {
   await accedi(page);
   await page.goto("/importa");
+  await page.waitForLoadState("networkidle");
   await page.setInputFiles("input[type=file]", path.join(FIX, "clienti_teamsystem.csv")); // codifica Windows con accenti
   await expect(page.getByText(/4 righe, \d+ colonne/)).toBeVisible();
   await page.click("button:has-text(\"Abbina con l'AI\")");
