@@ -361,6 +361,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"impostazioni_rete": {
+                  Row: {
+                    "aggiornato_at": string,"aggiornato_da": string | null,"chiave": string,"valore": NonNullable<Json>
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "aggiornato_at"?: string,"aggiornato_da"?: string | null,"chiave": string,"valore": NonNullable<Json>
+                  }
+                  Update: {
+                    "aggiornato_at"?: string,"aggiornato_da"?: string | null,"chiave"?: string,"valore"?: NonNullable<Json>
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "impostazioni_rete_aggiornato_da_fkey"
+      columns: ["aggiornato_da"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"office_secrets": {
                   Row: {
                     "callbell_api_token": string | null,"callbell_webhook_token": string | null,"office_id": string,"wa_access_token": string | null

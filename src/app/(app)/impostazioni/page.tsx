@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiDisponibile } from "@/lib/ai/claude";
 import { FormSede, FormUtente, AzioniUtente } from "./forms";
+import { Avanzate } from "./avanzate";
+import { importazioneAttiva } from "@/lib/impostazioni";
 
 export default async function ImpostazioniPage({ searchParams }: PageProps<"/impostazioni">) {
   const sp = await searchParams;
@@ -68,6 +70,7 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
         </div>
         <FormUtente officeId={officeId} ruoli={p.ruolo === "admin_rete" ? ["operatore", "titolare", "admin_rete"] : ["operatore"]} />
       </section>
+      {p.ruolo === "admin_rete" && <Avanzate importazione={await importazioneAttiva(supabase)} />}
     </div>
   );
 }

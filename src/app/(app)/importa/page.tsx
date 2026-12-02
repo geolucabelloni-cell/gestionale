@@ -1,11 +1,14 @@
+import { notFound } from "next/navigation";
 import { richiediRuolo } from "@/lib/auth";
+import { importazioneAttiva } from "@/lib/impostazioni";
 import { createClient } from "@/lib/supabase/server";
 import { aiDisponibile } from "@/lib/ai/claude";
 import { Importatore } from "./importatore";
 
 export default async function ImportaPage() {
-  const p = await richiediRuolo("admin_rete", "titolare");
+  const p = await richiediRuolo("admin_rete");
   const supabase = await createClient();
+  if (!(await importazioneAttiva(supabase))) notFound();
   const { data: sedi } = await supabase.from("offices").select("id, nome").order("nome");
   const ordinate = (sedi ?? []).sort((a, b) => (a.id === p.office_id ? -1 : b.id === p.office_id ? 1 : 0));
   return (

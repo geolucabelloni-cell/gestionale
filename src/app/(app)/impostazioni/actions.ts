@@ -127,3 +127,15 @@ export async function creaSede(_: Esito, f: FormData): Promise<Esito> {
   revalidatePath("/rete");
   return { ok: "Sede creata" };
 }
+
+/** Sede centrale: accende o spegne gli strumenti di importazione da TeamSystem. */
+export async function impostaImportazione(attiva: boolean) {
+  const p = await richiediProfilo();
+  if (p.ruolo !== "admin_rete") return { errore: "Non autorizzato" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("impostazioni_rete").upsert({ chiave: "importazione_attiva", valore: attiva, aggiornato_at: new Date().toISOString(), aggiornato_da: p.id });
+  if (error) return { errore: error.message };
+  await supabase.from("audit_log").insert({ azione: attiva ? "importazione_accesa" : "importazione_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
+  revalidatePath("/", "layout");
+  return { ok: attiva ? "Importazione attivata: la trovi nel menu a sinistra" : "Importazione disattivata" };
+}

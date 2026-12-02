@@ -12,6 +12,7 @@ type Props = {
   ruoloCodice: "admin_rete" | "titolare" | "operatore";
   whatsappDaGestire: number;
   attivitaScadute: number;
+  mostraImportazione: boolean;
 };
 
 export function Sidebar(p: Props) {
@@ -26,11 +27,11 @@ export function Sidebar(p: Props) {
     ...(p.ruoloCodice !== "operatore"
       ? [
           { href: "/modelli", label: "Modelli e checklist", icon: FileStack },
-          { href: "/importa", label: "Importa da TeamSystem", icon: Upload },
           { href: "/impostazioni", label: "Impostazioni sede", icon: Settings },
         ]
       : []),
     ...(p.ruoloCodice === "admin_rete" ? [{ href: "/rete", label: "Rete franchising", icon: Network }] : []),
+    ...(p.mostraImportazione ? [{ href: "/importa", label: "Importa da TeamSystem", icon: Upload }] : []),
   ];
   const attiva = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 

@@ -2,6 +2,7 @@ import { richiediProfilo, ETICHETTE_RUOLO } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Sidebar } from "@/components/sidebar";
 import { oggiRoma } from "@/lib/tempo";
+import { importazioneAttiva } from "@/lib/impostazioni";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const profilo = await richiediProfilo();
@@ -26,6 +27,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         ruoloCodice={profilo.ruolo}
         whatsappDaGestire={count ?? 0}
         attivitaScadute={scadute ?? 0}
+        mostraImportazione={profilo.ruolo === "admin_rete" && (await importazioneAttiva(supabase))}
       />
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
     </div>

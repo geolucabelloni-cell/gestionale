@@ -5,6 +5,14 @@ import { richiediRuolo } from "@/lib/auth";
 import { normalizzaTelefono } from "@/lib/telefono";
 import { CAMPI, dataIso, type TipoImport } from "@/lib/importazione";
 import { mappaColonneCsv } from "@/lib/ai/claude";
+import { importazioneAttiva } from "@/lib/impostazioni";
+
+/** Solo la sede centrale, e solo con l'importazione accesa. */
+async function autorizza() {
+  const p = await richiediRuolo("admin_rete");
+  if (!(await importazioneAttiva(await createClient()))) throw new Error("Importazione disattivata");
+  return p;
+}
 
 type Riga = Record<string, string | undefined>;
 const v = (r: Riga, k: string) => {
@@ -13,7 +21,7 @@ const v = (r: Riga, k: string) => {
 };
 
 export async function aiMappaColonne(tipo: TipoImport, intestazioni: string[], esempi: string[][]) {
-  await richiediRuolo("admin_rete", "titolare");
+  await autorizza();
   try {
     return { mappa: await mappaColonneCsv(CAMPI[tipo], intestazioni, esempi.slice(0, 5)) };
   } catch {
@@ -28,7 +36,7 @@ function separaNominativo(n: string) {
 
 /** Importa un blocco di anagrafiche. Aggiorna quelle già presenti (stesso codice esterno o codice fiscale). */
 export async function importaClienti(officeId: string, righe: Riga[]) {
-  const p = await richiediRuolo("admin_rete", "titolare");
+  const p = await autorizza();
   if (p.ruolo !== "admin_rete" && officeId !== p.office_id) return { errore: "Sede non valida" };
   const supabase = await createClient();
 
@@ -99,7 +107,7 @@ export async function importaClienti(officeId: string, righe: Riga[]) {
 
 /** Importa un blocco di note del diario, abbinandole al cliente per codice, codice fiscale o nominativo. */
 export async function importaNote(officeId: string, righe: Riga[]) {
-  const p = await richiediRuolo("admin_rete", "titolare");
+  const p = await autorizza();
   if (p.ruolo !== "admin_rete" && officeId !== p.office_id) return { errore: "Sede non valida" };
   const supabase = await createClient();
   const { data: clienti } = await supabase.from("clients").select("id, codice_esterno, codice_fiscale, nome, cognome").eq("office_id", officeId).limit(100000);

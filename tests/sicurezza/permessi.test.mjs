@@ -101,6 +101,7 @@ describe("3. titolare di un'altra sede", () => {
   test("non attiva/disattiva la propria sede", async () => assert.ok(conErrore(await c().from("offices").update({ attiva: false }).eq("id", d.torino))));
   test("non modifica i modelli della rete", async () => assert.ok(bloccato(await c().from("document_templates").update({ corpo: "HACK" }).is("office_id", null).select())));
   test("non crea modelli per tutta la rete", async () => assert.ok(conErrore(await c().from("document_templates").insert({ office_id: null, nome: "x", corpo: "x" }))));
+  test("non accende l'importazione da TeamSystem", async () => assert.ok(bloccato(await c().from("impostazioni_rete").update({ valore: true }).eq("chiave", "importazione_attiva").select())));
   test("non si promuove sede centrale", async () => assert.ok(bloccato(await c().from("profiles").update({ ruolo: "admin_rete" }).eq("id", d.tor.id).select())));
   test("non si sposta in un'altra sede", async () => assert.ok(bloccato(await c().from("profiles").update({ office_id: d.milano }).eq("id", d.tor.id).select())));
 });

@@ -4,6 +4,19 @@ import { accedi } from "../supporto/aiuti";
 
 const FIX = path.join(__dirname, "..", "fixtures");
 
+test("importazione nascosta finché la sede centrale non la accende", async ({ page }) => {
+  await accedi(page);
+  await expect(page.getByRole("link", { name: "Importa da TeamSystem" })).toHaveCount(0);
+  await page.goto("/importa");
+  await expect(page.getByRole("heading", { name: "Pagina non trovata" })).toBeVisible();
+  await page.goto("/impostazioni");
+  await page.getByText("Avanzate").click();
+  await page.getByLabel(/Importazione da TeamSystem/).check();
+  await expect(page.getByText(/Importazione attivata/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Importa da TeamSystem" })).toBeVisible();
+});
+
 test("importazione CSV da TeamSystem: anagrafiche, aggiornamento senza duplicati, note in ordine", async ({ page }) => {
   await accedi(page);
   await page.goto("/importa");
