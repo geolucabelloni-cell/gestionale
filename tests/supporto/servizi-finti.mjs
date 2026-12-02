@@ -56,6 +56,16 @@ function rispostaAi(corpo) {
         { campo: "codice_fiscale", colonna: "CF" },
       ],
     });
+  if (sys.includes("ricevi SOLO il nome del file")) {
+    // smistamento dai nomi: ogni riga è "codice<TAB>nome"
+    const testo = typeof corpo.messages?.[0]?.content === "string" ? corpo.messages[0].content : "";
+    return JSON.stringify({ documenti: testo.split("\n").filter(Boolean).map((r) => ({ codice: r.split("\t")[0], cartella: "Famiglia" })) });
+  }
+  if (sys.includes("Abbini i nomi dei clienti")) {
+    const testo = typeof corpo.messages?.[0]?.content === "string" ? corpo.messages[0].content : "";
+    const scelte = [...testo.matchAll(/\(base: ([^,]+), motivo[^)]*\)\n\s+- chiave "([^"]+)"/g)].map((m) => ({ base: m[1], scelta: m[2], certo: true }));
+    return JSON.stringify({ scelte });
+  }
   if (sys.includes("archivista"))
     return JSON.stringify({ tipo_documento: "Passaporto", riepilogo: "Passaporto intestato al cliente, scade nel 2030.", cartella_suggerita: "Documenti di identità", scadenza: "2030-05-01", nome_file_suggerito: "Passaporto cliente" });
   if (sys.includes("Estrai i dati"))

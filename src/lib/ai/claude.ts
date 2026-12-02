@@ -360,3 +360,50 @@ export async function mappaColonneCsv(campi: { campo: string; label: string }[],
   const valide = new Set(intestazioni);
   return Object.fromEntries(r.abbinamenti.filter((a) => a.colonna && valide.has(a.colonna)).map((a) => [a.campo, a.colonna!]));
 }
+
+// ---------------------------------------------------------------------
+// 9. Importazione TeamSystem: cartella dal nome del file (senza leggere il file)
+// ---------------------------------------------------------------------
+const CARTELLE_IMPORT = ["Documenti di identità", "Permesso di soggiorno", "Lavoro e reddito", "Famiglia", "Pratiche e istanze", "Ricevute e pagamenti", "TeamSystem"] as const;
+
+export async function classificaNomiDocumenti(voci: { codice: string; nome: string; titolo: string | null }[]) {
+  const schema = z.object({
+    documenti: z.array(z.object({ codice: z.string(), cartella: z.enum(CARTELLE_IMPORT) })),
+  });
+  const r = await strutturato({
+    schema,
+    system: `Sei l'archivista di uno studio di diritto dell'immigrazione. Per ogni documento ricevi SOLO il nome del file e il titolo: scegli la cartella del cliente in cui archiviarlo.
+- Documenti di identità: passaporto, carta d'identità, codice fiscale, patente, tessera sanitaria.
+- Permesso di soggiorno: permesso, carta di soggiorno, kit postale, ricevute di Poste/Questura, impronte.
+- Lavoro e reddito: buste paga, CU/CUD, 730, contratti di lavoro, UNILAV, F24, INPS, estratti conto.
+- Famiglia: atti di nascita, matrimonio, morte, stato di famiglia, documenti dei familiari, cittadinanza per discendenza.
+- Pratiche e istanze: istanze, ricorsi, decreti, sentenze, PEC e ricevute PEC, nulla osta, idoneità alloggiativa, ospitalità, comunicazioni con uffici.
+- Ricevute e pagamenti: fatture, parcelle, bonifici, bollettini, marche da bollo.
+- TeamSystem: quando dal nome non si capisce (es. "scansione_0012.pdf").
+Rispondi per tutti i codici ricevuti.`,
+    content: voci.map((v) => `${v.codice}\t${v.nome}${v.titolo ? `\t(titolo: ${v.titolo})` : ""}`).join("\n"),
+    effort: "low",
+    maxTokens: 16000,
+  });
+  return Object.fromEntries(r.documenti.map((d) => [d.codice, d.cartella])) as Record<string, (typeof CARTELLE_IMPORT)[number]>;
+}
+
+// ---------------------------------------------------------------------
+// 10. Importazione TeamSystem: abbinamento di nomi dubbi
+// ---------------------------------------------------------------------
+export async function suggerisciAbbinamenti(dubbi: { base: string; nome: string; motivo: string; candidati: { chiave: string; descrizione: string }[] }[]) {
+  const schema = z.object({
+    scelte: z.array(z.object({ base: z.string(), scelta: z.string().describe("chiave del candidato oppure 'nuovo'"), certo: z.boolean() })),
+  });
+  const r = await strutturato({
+    schema,
+    system:
+      "Abbini i nomi dei clienti scritti nelle pratiche di un vecchio gestionale alle anagrafiche esistenti di uno studio di diritto dell'immigrazione. Considera refusi, nomi stranieri traslitterati in modi diversi (es. Mohamed/Mohammed), ordine cognome/nome, secondi nomi mancanti. Se è plausibile che sia la stessa persona scegli la chiave del candidato; se sembra una persona diversa scegli 'nuovo'. Con omonimi perfetti e nessun altro indizio scegli 'nuovo' e certo=false. Non inventare chiavi.",
+    content: dubbi
+      .map((d) => `NOME NELLA PRATICA: ${d.nome} (base: ${d.base}, motivo: ${d.motivo})\n${d.candidati.map((c) => `  - chiave "${c.chiave}": ${c.descrizione}`).join("\n")}`)
+      .join("\n\n"),
+    effort: "low",
+    maxTokens: 16000,
+  });
+  return r.scelte;
+}

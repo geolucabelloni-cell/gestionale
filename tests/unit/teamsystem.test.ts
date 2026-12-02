@@ -95,3 +95,84 @@ test("modello completo: clienti, pratiche, note, impegni, pagamenti, documenti",
   assert.equal(abbinaDocumento(m, "2375/documenti/903/9999_altro.pdf", perCodice)?.chiaveCliente, gashi.chiave);
   assert.equal(abbinaDocumento(m, "2375/documenti/555/9998_orfano.pdf", perCodice)?.chiaveCliente, null);
 });
+
+import { cartellaDaNome, documentoDiIdentita, somiglianzaNomi } from "@/lib/teamsystem";
+
+test("smistamento dei documenti dal nome del file", () => {
+  const casi: [string, string | null][] = [
+    ["PASSAPORTO_ADHAM_ABDELKAWI.pdf", "Documenti di identità"],
+    ["PS_RICHIESTA_ASILO_SCADUTO.pdf", "Permesso di soggiorno"],
+    ["UNILAV_DENUNCIA_RAPPORTO_DI_LAVORO.pdf", "Lavoro e reddito"],
+    ["F24_500EURO.pdf", "Lavoro e reddito"],
+    ["ATTESTATO_DI_IDONEITA_ABITATIVA.pdf", "Pratiche e istanze"],
+    ["DECRETO_DI_CITAZIONE_A_GIUDIZIO.pdf", "Pratiche e istanze"],
+    ["Ricevuta_di_accettazione_ATTIA.pdf", "Pratiche e istanze"],
+    ["_1_atto_di_nascita_del_signor_avo_italiano_", "Famiglia"],
+    ["DOC_OSPITANTE.pdf", "Pratiche e istanze"],
+    ["scansione_0012.pdf", null],
+  ];
+  for (const [nome, atteso] of casi) assert.equal(cartellaDaNome(nome), atteso, nome);
+  assert.equal(cartellaDaNome("scan.pdf", "Busta paga marzo"), "Lavoro e reddito"); // il titolo conta
+});
+
+test("documenti da cui leggere i dati anagrafici", () => {
+  assert.ok(documentoDiIdentita("PASSAPORTO_ADHAM.pdf"));
+  assert.ok(documentoDiIdentita("permesso_soggiorno.jpg"));
+  assert.ok(!documentoDiIdentita("PASSAPORTO_ADHAM.docx"));
+  assert.ok(!documentoDiIdentita("contratto.pdf"));
+});
+
+test("nomi simili e omonimi", () => {
+  assert.ok(somiglianzaNomi("ardionis gashi", "ardionis gasci") >= 0.85); // refuso
+  assert.ok(somiglianzaNomi("ali mohamed", "ali hassan mohamed") >= 0.9); // secondo nome
+  assert.ok(somiglianzaNomi("mario rossi", "luca bianchi") < 0.5);
+
+  const m = costruisciModello(
+    {
+      anagrafiche: [
+        { Nome: "ROSSI MARIO", "Codice fiscale": "RSSMRA80A01F205X" },
+        { Nome: "ROSSI MARIO", "Codice fiscale": "RSSMRA92B10H501Y" }, // omonimo: persona diversa
+        { Nome: "ROSSI MARIO", "Codice fiscale": "RSSMRA80A01F205X" }, // doppione vero
+        { Nome: "GASHI ARDIONIS" },
+      ],
+      pratiche: [
+        { "Codice pratica": "1", Clienti: "Rossi Mario", Oggetto: "Rinnovo" },
+        { "Codice pratica": "2", Clienti: "GASCI ARDIONIS", Oggetto: "Sanatoria" },
+        { "Codice pratica": "3", Clienti: "Nuovo Cliente", Oggetto: "Asilo" },
+        { "Codice pratica": "4", Clienti: "X", Stato: "SOLO CONSULENZA", Oggetto: "Consulenza" },
+      ],
+      documenti: [],
+      impegni: [],
+      movimenti: [],
+      esportazione: [{ Codice: "3004", Denominazione: "GASHI ARDIONIS", Cognome: "GASHI", Nome: "ARDIONIS", Sesso: "M", "C.F.": "", "Tipo documento": "Passaporto", "Numero documento": "AB123" }],
+    },
+    "nome_cognome",
+    "2026-12-03",
+  );
+  const rossi = m.clienti.filter((c) => c.cognome === "Rossi");
+  assert.equal(rossi.length, 2); // due persone, il doppione è unito
+  const dubbioRossi = m.dubbi.find((d) => d.base === "mario rossi")!;
+  assert.equal(dubbioRossi.motivo, "omonimi");
+  assert.equal(dubbioRossi.candidati.length, 2);
+  const dubbioGashi = m.dubbi.find((d) => d.base === "ardionis gasci")!;
+  assert.equal(dubbioGashi.motivo, "simile");
+  assert.equal(dubbioGashi.suggerito, "ardionis gashi");
+  assert.equal(m.pratiche.find((p) => p.codice === "2")!.chiaveCliente, "ardionis gashi"); // abbinata al suggerito
+  assert.ok(!m.dubbi.some((d) => d.base === "cliente nuovo")); // nome mai visto: nuovo cliente, nessun dubbio
+  const gashi = m.clienti.find((c) => c.chiave === "ardionis gashi")!;
+  assert.deepEqual([gashi.cognome, gashi.nome, gashi.sesso, gashi.passaporto_numero], ["Gashi", "Ardionis", "M", "AB123"]);
+  assert.match(gashi.note_generali!, /Codice anagrafica TeamSystem: 3004/);
+  const consulenza = m.pratiche.find((p) => p.codice === "4")!;
+  assert.equal(consulenza.stato, "archiviata");
+  assert.match(consulenza.descrizione!, /Stato TeamSystem: SOLO CONSULENZA/);
+
+  // decisione dell'operatore: la pratica 2 è di un cliente nuovo
+  const m2 = costruisciModello(
+    { anagrafiche: [{ Nome: "GASHI ARDIONIS" }], pratiche: [{ "Codice pratica": "2", Clienti: "GASCI ARDIONIS" }], documenti: [], impegni: [], movimenti: [] },
+    "cognome_nome",
+    "2026-12-03",
+    { "ardionis gasci": "nuovo" },
+  );
+  assert.equal(m2.pratiche[0].chiaveCliente, "ardionis gasci");
+  assert.equal(m2.clienti.length, 2);
+});

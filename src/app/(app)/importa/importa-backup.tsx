@@ -3,10 +3,11 @@
 import { useMemo, useRef, useState } from "react";
 import Papa from "papaparse";
 import { BlobReader, BlobWriter, TextWriter, ZipReader, configure, type Entry, type FileEntry } from "@zip.js/zip.js";
-import { Archive, CheckCircle2, Pause, Play, AlertTriangle, Database, FileStack } from "lucide-react";
+import { Archive, CheckCircle2, Pause, Play, AlertTriangle, Database, FileStack, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { abbinaDocumento, costruisciModello, daEscludere, isRicevutaPec, tipoMime, type ModelloTS, type OrdineNomi, type Riga } from "@/lib/teamsystem";
-import { tsCartelle, tsClienti, tsDocumentiPresenti, tsImpegni, tsNote, tsPagamenti, tsPratiche, tsRegistraDocumenti } from "./teamsystem-actions";
+import { abbinaDocumento, cartellaDaNome, costruisciModello, daEscludere, isRicevutaPec, tipoMime, type ModelloTS, type OrdineNomi, type Riga, type ScelteAbbinamento } from "@/lib/teamsystem";
+import { tsCartelle, tsCartelleStandard, tsClassificaDocumenti, tsClienti, tsDocumentiPresenti, tsImpegni, tsNote, tsPagamenti, tsPratiche, tsRegistraDocumenti } from "./teamsystem-actions";
+import { SezioneDatiDocumenti, SezioneDubbi, SezioneRiassunti } from "./sezioni-ai";
 
 configure({ useWebWorkers: false });
 
@@ -14,7 +15,7 @@ const FOGLI = ["Anagrafiche", "Pratiche", "Documenti", "Impegni", "Movimenti"] a
 const MAX_FILE = 50 * 1024 * 1024;
 const PARALLELI = 4;
 type Mappa = Record<string, string>;
-type DocDaCaricare = { entry: FileEntry; codice: string; nome: string; chiaveCliente: string; codicePratica: string | null; titolo: string | null; dimensione: number };
+export type DocDaCaricare = { entry: FileEntry; codice: string; nome: string; chiaveCliente: string; codicePratica: string | null; titolo: string | null; dimensione: number };
 
 const mb = (b: number) => (b / 1024 / 1024).toLocaleString("it-IT", { maximumFractionDigits: 0 }) + " MB";
 const nomeSicuro = (n: string) => n.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9._ -]/g, "").replace(/\s+/g, "_").slice(0, 120) || "file";
@@ -26,13 +27,18 @@ async function leggiCsv(entry: FileEntry): Promise<Riga[]> {
   return Papa.parse<Riga>(testo, { header: true, delimiter: ";", skipEmptyLines: "greedy", transformHeader: (h) => h.trim() }).data;
 }
 
-export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }) {
+export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: string }[]; aiAttiva: boolean }) {
   const [sede, setSede] = useState(sedi[0]?.id ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [csv, setCsv] = useState<Record<(typeof FOGLI)[number], Riga[]> | null>(null);
   const [voci, setVoci] = useState<FileEntry[]>([]);
   const [ordine, setOrdine] = useState<OrdineNomi>("cognome_nome");
   const [saltaPec, setSaltaPec] = useState(false);
+  const [esportazione, setEsportazione] = useState<{ nome: string; righe: Riga[] } | null>(null);
+  const [scelte, setScelte] = useState<ScelteAbbinamento>({});
+  const [smista, setSmista] = useState(true);
+  const [smistaAi, setSmistaAi] = useState(aiAttiva);
+  const cartelleAi = useRef(new Map<string, string>()); // codice documento → cartella decisa dall'AI (non ripetere dopo una pausa)
   const [stato, setStato] = useState<string | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [mappe, setMappe] = useState<{ clienti: Mappa; pratiche: Mappa } | null>(null);
@@ -43,7 +49,18 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
   const pausa = useRef(false);
   const [inPausa, setInPausa] = useState(false);
 
-  const modello: ModelloTS | null = useMemo(() => (csv ? costruisciModello({ anagrafiche: csv.Anagrafiche, pratiche: csv.Pratiche, documenti: csv.Documenti, impegni: csv.Impegni, movimenti: csv.Movimenti }, ordine, oggi()) : null), [csv, ordine]);
+  const modello: ModelloTS | null = useMemo(
+    () =>
+      csv
+        ? costruisciModello(
+            { anagrafiche: csv.Anagrafiche, pratiche: csv.Pratiche, documenti: csv.Documenti, impegni: csv.Impegni, movimenti: csv.Movimenti, esportazione: esportazione?.righe },
+            ordine,
+            oggi(),
+            scelte,
+          )
+        : null,
+    [csv, ordine, esportazione, scelte],
+  );
 
   const documenti = useMemo(() => {
     if (!modello) return null;
@@ -191,9 +208,38 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
       r.mappa!.forEach((c) => presenti.add(c));
     }
     const coda = tutti.filter((d) => !presenti.has(d.codice));
+
+    // cartella di ogni documento: regole sul nome del file, poi l'AI per i nomi poco chiari
+    const cartellaDi = new Map<string, string>();
+    if (smista) {
+      const incerti: DocDaCaricare[] = [];
+      for (const d of coda) {
+        const c = cartellaDaNome(d.nome, d.titolo) ?? cartelleAi.current.get(d.codice);
+        if (c) cartellaDi.set(d.codice, c);
+        else incerti.push(d);
+      }
+      if (smistaAi && aiAttiva && incerti.length) {
+        for (let i = 0; i < incerti.length && !pausa.current; i += 400) {
+          setStato(`L'AI sta smistando i documenti dal nome: ${Math.min(i + 400, incerti.length).toLocaleString("it-IT")} di ${incerti.length.toLocaleString("it-IT")}`);
+          const r = await tsClassificaDocumenti(sede, incerti.slice(i, i + 400).map((d) => ({ codice: d.codice, nome: d.nome, titolo: d.titolo })));
+          if (r.errore) {
+            setErrore(`Smistamento AI non disponibile (${r.errore}): i documenti non riconosciuti andranno nella cartella «TeamSystem».`);
+            break;
+          }
+          for (const [codice, cartella] of Object.entries(r.cartelle ?? {})) {
+            cartelleAi.current.set(codice, cartella);
+            cartellaDi.set(codice, cartella);
+          }
+        }
+      }
+    }
     const prog = { fatti: tutti.length - coda.length, totale: tutti.length, byte: 0, byteTotali: coda.reduce((s, d) => s + d.dimensione, 0), saltati: 0, errori: [] as string[], inizio: Date.now(), aggiornato: Date.now() };
     setDocProgresso({ ...prog });
     setStato(null);
+    if (pausa.current) {
+      setInCorso(false);
+      return;
+    }
 
     const cartelle: Mappa = {};
     const registrare: Parameters<typeof tsRegistraDocumenti>[1] = [];
@@ -209,12 +255,23 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
       while (indice < coda.length && !pausa.current) {
         const blocco = coda.slice(indice, indice + 40);
         indice += blocco.length;
-        // cartelle necessarie per questo blocco
-        const servono = blocco
-          .map((d) => ({ clientId: mappe.clienti["ts:" + d.chiaveCliente], chiave: `${d.chiaveCliente}|${d.codicePratica ?? ""}`, nomePratica: d.codicePratica ? `Pratica ${d.codicePratica}` : null }))
-          .filter((x) => !cartelle[x.chiave]);
-        if (servono.length) {
-          const r = await tsCartelle(sede, [...new Map(servono.map((s) => [s.chiave, s])).values()]);
+        // cartelle necessarie per questo blocco: quelle standard del cliente (es. «Documenti di identità»)
+        // oppure, se il documento non è stato riconosciuto, «TeamSystem / Pratica N»
+        const destinazione = (d: DocDaCaricare) => {
+          const c = cartellaDi.get(d.codice);
+          const clientId = mappe.clienti["ts:" + d.chiaveCliente];
+          return c && c !== "TeamSystem" ? { std: true as const, chiave: `${clientId}|${c}`, clientId, nome: c } : { std: false as const, chiave: `${d.chiaveCliente}|${d.codicePratica ?? ""}`, clientId, nomePratica: d.codicePratica ? `Pratica ${d.codicePratica}` : null };
+        };
+        const dest = blocco.map(destinazione).filter((x) => !cartelle[x.chiave]);
+        const std = dest.filter((x) => x.std).map((x) => ({ clientId: x.clientId, nome: (x as { nome: string }).nome }));
+        const ts = dest.filter((x) => !x.std).map((x) => ({ clientId: x.clientId, chiave: x.chiave, nomePratica: (x as { nomePratica: string | null }).nomePratica }));
+        if (std.length) {
+          const r = await tsCartelleStandard(sede, std);
+          if (r.errore) prog.errori.push("Cartelle: " + r.errore);
+          else Object.assign(cartelle, r.mappa);
+        }
+        if (ts.length) {
+          const r = await tsCartelle(sede, [...new Map(ts.map((x) => [x.chiave, x])).values()]);
           if (r.errore) prog.errori.push("Cartelle: " + r.errore);
           else Object.assign(cartelle, r.mappa);
         }
@@ -228,7 +285,18 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
             const blob = await d.entry.getData(new BlobWriter(mime));
             const up = await supabase.storage.from("documenti").upload(percorso, blob, { contentType: mime });
             if (up.error && !/exists|Duplicate/i.test(up.error.message)) throw up.error;
-            registrare.push({ codice: d.codice, clientId, folderId: cartelle[`${d.chiaveCliente}|${d.codicePratica ?? ""}`] ?? null, nome, storagePath: percorso, mime, dimensione: d.dimensione, titolo: d.titolo });
+            const pratica = d.codicePratica ? modello?.pratiche.find((p) => p.codice === d.codicePratica) : null;
+            registrare.push({
+              codice: d.codice,
+              clientId,
+              folderId: cartelle[destinazione(d).chiave] ?? null,
+              nome,
+              storagePath: percorso,
+              mime,
+              dimensione: d.dimensione,
+              titolo: d.titolo,
+              riepilogo: pratica ? `Da TeamSystem – pratica ${pratica.codice} (${pratica.tipo})` : "Da TeamSystem",
+            });
             prog.byte += d.dimensione;
             prog.fatti++;
           } catch (e) {
@@ -287,6 +355,24 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
           <Archive size={16} /> {file ? `Cambia file (${file.name})` : "Scegli il file .zip"}
           <input type="file" accept=".zip,application/zip" className="hidden" onChange={(e) => e.target.files?.[0] && apriZip(e.target.files[0])} />
         </label>
+        <div className="rounded-lg bg-slate-50 p-3 text-sm">
+          <div className="font-medium">Facoltativo: file anagrafiche esportato da TeamSystem (ExportAnagrafiche.csv)</div>
+          <p className="text-xs text-slate-500">Completa i clienti con cognome e nome separati, sesso, documento d&apos;identità e codice anagrafica di TeamSystem.</p>
+          <label className={`btn-secondary mt-2 cursor-pointer py-1 text-xs ${inCorso || mappe ? "pointer-events-none opacity-50" : ""}`}>
+            {esportazione ? `${esportazione.nome}: ${esportazione.righe.length} anagrafiche` : "Scegli il file .csv"}
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const testo = await f.text();
+                setEsportazione({ nome: f.name, righe: Papa.parse<Riga>(testo, { header: true, delimiter: ";", skipEmptyLines: "greedy", transformHeader: (h) => h.replace(/^\uFEFF/, "").trim() }).data });
+              }}
+            />
+          </label>
+        </div>
         {stato && <p className="animate-pulse text-sm text-brand-700">{stato}</p>}
         {errore && <p className="text-sm text-red-600">{errore}</p>}
       </section>
@@ -378,6 +464,8 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
         </section>
       )}
 
+      {modello && <SezioneDubbi sede={sede} dubbi={modello.dubbi} scelte={scelte} setScelte={setScelte} aiAttiva={aiAttiva} bloccato={inCorso || !!mappe} />}
+
       {modello && (
         <section className="card space-y-3 p-5">
           <h2 className="flex items-center gap-2 font-semibold">
@@ -415,6 +503,25 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
             può richiedere alcune ore. Puoi mettere in pausa, chiudere e riprendere un altro giorno (prima ripeti il passo 3): i file già caricati vengono saltati.
           </p>
           {!mappe && <p className="text-sm text-amber-700">Prima completa il passo 3.</p>}
+          <div className="space-y-1 text-sm">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-1" checked={smista} onChange={(e) => setSmista(e.target.checked)} disabled={inCorso} />
+              <span>
+                Smista nelle cartelle del cliente in base al nome del file (Documenti di identità, Permesso di soggiorno, Lavoro e reddito…)
+                <br />
+                <span className="text-xs text-slate-500">I documenti non riconosciuti vanno in «TeamSystem / Pratica N».</span>
+              </span>
+            </label>
+            {smista && (
+              <label className="ml-6 flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={smistaAi && aiAttiva} disabled={!aiAttiva || inCorso} onChange={(e) => setSmistaAi(e.target.checked)} />
+                <span>
+                  <Sparkles size={13} className="mr-1 inline text-violet-600" />
+                  Usa l&apos;AI per i nomi poco chiari (legge solo il nome del file, costo di pochi euro in tutto){!aiAttiva && " – richiede l'AI attiva"}
+                </span>
+              </label>
+            )}
+          </div>
           {docProgresso && (
             <div className="space-y-2">
               <div className="h-3 overflow-hidden rounded-full bg-slate-200">
@@ -464,6 +571,10 @@ export function ImportaBackup({ sedi }: { sedi: { id: string; nome: string }[] }
           </div>
         </section>
       )}
+      {modello && documenti && (
+        <SezioneDatiDocumenti sede={sede} documenti={documenti.abbinati} clienti={mappe?.clienti ?? null} nomi={new Map(modello.clienti.map((c) => [c.chiave, `${c.cognome} ${c.nome}`]))} aiAttiva={aiAttiva} />
+      )}
+      {modello && <SezioneRiassunti clienti={mappe?.clienti ?? null} conNote={new Set(modello.note.map((n) => n.chiaveCliente))} aiAttiva={aiAttiva} />}
     </div>
   );
 }

@@ -22,7 +22,7 @@ test("importazione CSV da TeamSystem: anagrafiche, aggiornamento senza duplicati
   await page.goto("/importa");
   await page.waitForLoadState("networkidle");
   await page.getByText("Avanzato: importa singoli file CSV").click();
-  await page.setInputFiles("input[type=file][accept^='.csv']", path.join(FIX, "clienti_teamsystem.csv")); // codifica Windows con accenti
+  await page.setInputFiles("input[type=file][accept='.csv,text/csv,.txt']", path.join(FIX, "clienti_teamsystem.csv")); // codifica Windows con accenti
   await expect(page.getByText(/4 righe, \d+ colonne/)).toBeVisible();
   await page.click("button:has-text(\"Abbina con l'AI\")");
   await expect(page.locator("td", { hasText: "José" })).toBeVisible();
@@ -33,7 +33,7 @@ test("importazione CSV da TeamSystem: anagrafiche, aggiornamento senza duplicati
   await expect(page.getByText("0 anagrafiche create, 3 aggiornate.")).toBeVisible();
 
   await page.click("button:has-text('Note / storico')");
-  await page.setInputFiles("input[type=file][accept^='.csv']", path.join(FIX, "note_teamsystem.csv"));
+  await page.setInputFiles("input[type=file][accept='.csv,text/csv,.txt']", path.join(FIX, "note_teamsystem.csv"));
   await expect(page.getByText(/note_teamsystem.csv: 4 righe/)).toBeVisible();
   await page.click("button:has-text('Importa 4 righe')");
   await expect(page.getByText("3 note importate nel diario.")).toBeVisible();

@@ -20,7 +20,7 @@ export default async function ImportaPage() {
           Carica il file ZIP del backup di TeamSystem: clienti, pratiche, diario, impegni, pagamenti e documenti vengono importati ciascuno al suo posto.
         </p>
       </div>
-      <ImportaBackup sedi={ordinate} />
+      <ImportaBackup sedi={ordinate} aiAttiva={aiDisponibile()} />
       <details className="card p-5">
         <summary className="cursor-pointer text-sm font-medium text-slate-500">Avanzato: importa singoli file CSV (anagrafiche o note) con colonne da abbinare</summary>
         <div className="mt-4">
