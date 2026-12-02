@@ -85,6 +85,20 @@ test("ricerca clienti e pagina non trovata", async ({ page }) => {
   await accedi(page);
   await page.goto("/clienti?q=benali");
   await expect(page.getByRole("link", { name: "Benali Amina" })).toBeVisible();
+  // etichetta tipo «2345ss», anche scritta con # o in maiuscolo
+  await db.from("clients").update({ tags: ["2345ss"] }).eq("cognome", "Benali");
+  for (const q of ["2345ss", "2345SS", "%232345ss", "2345"]) {
+    await page.goto(`/clienti?q=${q}`);
+    await expect(page.getByRole("link", { name: "Benali Amina" }), q).toBeVisible();
+  }
+  await expect(page.locator("span.badge", { hasText: "2345ss" })).toBeVisible();
+  // riferimento della pratica e testo del diario
+  await page.goto("/clienti?q=MI-2030-1");
+  await expect(page.getByRole("link", { name: "Benali Amina" })).toBeVisible();
+  await page.goto("/clienti?q=impronte questura");
+  await expect(page.getByRole("link", { name: "Benali Amina" })).toBeVisible();
+  await page.goto("/clienti?q=impronte questura&diario=no");
+  await expect(page.getByText("Nessun cliente trovato.")).toBeVisible();
   await page.goto("/clienti?q=inesistente");
   await expect(page.getByText("Nessun cliente trovato.")).toBeVisible();
   await page.goto("/clienti/00000000-0000-0000-0000-000000000000");

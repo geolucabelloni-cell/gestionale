@@ -628,6 +628,50 @@ isOneToOne: false
             "can_access_office":
 { Args: { "target": string }; Returns: boolean
                            },
+"cerca_clienti":
+{ Args: { "nel_diario"?: boolean,"termini": (string)[] }; Returns: {
+              "ai_riassunto": string | null,
+"ai_riassunto_at": string | null,
+"ai_riassunto_note": number | null,
+"cap": string | null,
+"citta": string | null,
+"cittadinanza": string | null,
+"codice": number,
+"codice_esterno": string | null,
+"codice_fiscale": string | null,
+"cognome": string,
+"consenso_privacy": boolean,
+"consenso_privacy_data": string | null,
+"created_at": string,
+"created_by": string | null,
+"data_nascita": string | null,
+"email": string | null,
+"id": string,
+"indirizzo": string | null,
+"lingua_preferita": string,
+"luogo_nascita": string | null,
+"nome": string,
+"note_generali": string | null,
+"office_id": string,
+"passaporto_numero": string | null,
+"passaporto_scadenza": string | null,
+"permesso_numero": string | null,
+"permesso_scadenza": string | null,
+"permesso_tipo": string | null,
+"search_text": string | null,
+"sesso": string | null,
+"stato_civile": string | null,
+"tags": (string)[],
+"telefono": string | null,
+"updated_at": string,
+"whatsapp_attivo": boolean
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "clients"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "current_office_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },

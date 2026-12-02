@@ -8,6 +8,7 @@ import { canaleConfigurato, caricaSede, inviaTestoSede } from "@/lib/whatsapp-se
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { generaRispostaWhatsapp, AiNonConfigurata } from "@/lib/ai/claude";
 import { associaMessaggiWhatsapp } from "@/app/(app)/clienti/actions";
+import { queryClienti } from "@/lib/ricerca";
 
 /** Verifica con la sessione dell'utente (RLS) che possa accedere alla sede. */
 async function verificaSede(officeId: string) {
@@ -117,8 +118,6 @@ export async function associaACliente(officeId: string, telefono: string, client
 export async function cercaClienti(q: string) {
   await richiediProfilo();
   const supabase = await createClient();
-  let query = supabase.from("clients").select("id, nome, cognome, telefono, office_id").order("cognome").limit(10);
-  for (const w of q.toLowerCase().split(/\s+/).filter(Boolean)) query = query.ilike("search_text", `%${w.replace(/[%_,()]/g, "")}%`);
-  const { data } = await query;
+  const { data } = await queryClienti(supabase, q, false).select("id, nome, cognome, telefono, office_id").order("cognome").limit(10);
   return data ?? [];
 }

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Plus, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { queryClienti } from "@/lib/ricerca";
 import { richiediProfilo } from "@/lib/auth";
 import { data, giorniA } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
@@ -15,17 +16,13 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
   const profilo = await richiediProfilo();
   const supabase = await createClient();
 
-  let query = supabase
-    .from("clients")
-    .select("id, codice, nome, cognome, cittadinanza, telefono, permesso_tipo, permesso_scadenza, updated_at, offices(nome)", { count: "exact" })
+  const nelDiario = sp.diario !== "no";
+  // cerca in anagrafica, etichette (es. «2345ss»), pratiche e diario
+  const { data: clienti, count } = await queryClienti(supabase, q, nelDiario)
+    .select("id, codice, nome, cognome, cittadinanza, telefono, permesso_tipo, permesso_scadenza, updated_at, tags, offices(nome)", { count: "exact" })
     .order("cognome")
     .order("nome")
     .range((pagina - 1) * PER_PAGINA, pagina * PER_PAGINA - 1);
-  if (q) {
-    const parole = q.toLowerCase().split(/\s+/).filter(Boolean);
-    for (const w of parole) query = query.ilike("search_text", `%${w.replace(/[%_,()]/g, "")}%`);
-  }
-  const { data: clienti, count } = await query;
   const pagine = Math.ceil((count ?? 0) / PER_PAGINA);
 
   return (
@@ -43,9 +40,12 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
       <form className="mb-4 flex gap-2">
         <div className="relative flex-1">
           <Search size={16} className="absolute top-1/2 left-3 -translate-y-1/2 text-slate-400" />
-          <input name="q" defaultValue={q} placeholder="Cerca per nome, cognome, codice fiscale, telefono, passaporto…" className="input pl-9" />
+          <input name="q" defaultValue={q} placeholder="Cerca per nome, codice fiscale, telefono, etichetta (es. 2345ss), pratica…" className="input pl-9" />
         </div>
         <button className="btn-secondary">Cerca</button>
+        <label className="flex items-center gap-1.5 text-xs text-slate-500">
+          <input type="checkbox" name="diario" value="no" defaultChecked={!nelDiario} /> Escludi il diario
+        </label>
       </form>
 
       <div className="card overflow-x-auto">
@@ -68,6 +68,17 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
                   <Link href={`/clienti/${c.id}`} className="font-medium text-brand-700 hover:underline">
                     {c.cognome} {c.nome}
                   </Link>
+                  {c.tags.filter((t) => t !== "importato").length > 0 && (
+                    <div className="mt-0.5 flex flex-wrap gap-1">
+                      {c.tags
+                        .filter((t) => t !== "importato")
+                        .map((t) => (
+                          <span key={t} className={`badge ${q && t.toLowerCase().includes(q.toLowerCase().replace(/^#/, "")) ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                            {t}
+                          </span>
+                        ))}
+                    </div>
+                  )}
                 </td>
                 <td className="hidden px-4 py-3 md:table-cell">{c.cittadinanza ?? "—"}</td>
                 <td className="hidden px-4 py-3 md:table-cell">{formattaTelefono(c.telefono) || "—"}</td>
@@ -96,7 +107,7 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
       {pagine > 1 && (
         <div className="mt-4 flex justify-center gap-2">
           {pagina > 1 && (
-            <Link className="btn-secondary" href={`/clienti?q=${encodeURIComponent(q)}&p=${pagina - 1}`}>
+            <Link className="btn-secondary" href={`/clienti?q=${encodeURIComponent(q)}&p=${pagina - 1}${nelDiario ? "" : "&diario=no"}`}>
               ← Precedente
             </Link>
           )}
@@ -104,7 +115,7 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
             Pagina {pagina} di {pagine}
           </span>
           {pagina < pagine && (
-            <Link className="btn-secondary" href={`/clienti?q=${encodeURIComponent(q)}&p=${pagina + 1}`}>
+            <Link className="btn-secondary" href={`/clienti?q=${encodeURIComponent(q)}&p=${pagina + 1}${nelDiario ? "" : "&diario=no"}`}>
               Successiva →
             </Link>
           )}

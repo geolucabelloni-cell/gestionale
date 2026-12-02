@@ -60,6 +60,7 @@ describe("1. sconosciuto senza login (con la chiave pubblica)", () => {
   const anon = nuovo();
   for (const t of TABELLE) test(`non legge ${t}`, async () => assert.ok(bloccato(await anon.from(t).select("*").limit(1))));
   test("non inserisce clienti", async () => assert.ok(conErrore(await anon.from("clients").insert({ office_id: d.milano, nome: "x", cognome: "y" }))));
+  test("non usa la ricerca clienti", async () => assert.ok(bloccato(await anon.rpc("cerca_clienti", { termini: ["benali"] }))));
   test("non usa le funzioni interne", async () => assert.ok(conErrore(await anon.rpc("is_admin_rete"))));
   test("non scarica file", async () => assert.ok(conErrore(await anon.storage.from("documenti").download(d.file))));
   test("non elenca file", async () => assert.ok(bloccato(await anon.storage.from("documenti").list(`${d.milano}/${d.cli}`))));
@@ -81,6 +82,11 @@ describe("3. titolare di un'altra sede", () => {
   const c = () => d.tor.c;
   for (const t of ["clients", "client_notes", "cases", "case_checklist", "documents", "folders", "whatsapp_messages", "appointments", "tasks", "audit_log", "office_secrets", "document_templates"])
     test(`non legge ${t} dell'altra sede`, async () => assert.ok(bloccato(await c().from(t).select("*").eq("office_id", d.milano))));
+  test("la ricerca non trova clienti dell'altra sede", async () => {
+    const r = await c().rpc("cerca_clienti", { termini: ["benali"], nel_diario: true });
+    assert.ok(bloccato(r));
+  });
+  test("la ricerca nel diario non trova note dell'altra sede", async () => assert.ok(bloccato(await c().rpc("cerca_clienti", { termini: ["riservata"], nel_diario: true }))));
   test("non modifica clienti dell'altra sede", async () => assert.ok(bloccato(await c().from("clients").update({ nome: "HACK" }).eq("id", d.cli).select())));
   test("non sposta clienti nella propria sede", async () => assert.ok(bloccato(await c().from("clients").update({ office_id: d.torino }).eq("id", d.cli).select())));
   test("non scrive note sui clienti dell'altra sede", async () => assert.ok(conErrore(await c().from("client_notes").insert({ client_id: d.cli, office_id: d.torino, numero: 0, testo: "x" }))));
