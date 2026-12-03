@@ -2,30 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { strToU8, Zip, ZipDeflate } from "fflate";
 import { createClient } from "@/lib/supabase/server";
 import { getProfilo } from "@/lib/auth";
-import { aCsv } from "@/lib/csv";
+import { esportaTabelle } from "@/lib/esporta-dati";
 import { oggiRoma } from "@/lib/tempo";
 
 export const maxDuration = 300;
 
-/** Tabelle esportate: nome del file nel backup → tabella. Le letture passano dalla RLS dell'utente. */
-const TABELLE: [string, string][] = [
-  ["sedi", "offices"],
-  ["utenti", "profiles"],
-  ["clienti", "clients"],
-  ["diario_note", "client_notes"],
-  ["pratiche", "cases"],
-  ["pratiche_checklist", "case_checklist"],
-  ["cartelle", "folders"],
-  ["documenti_elenco", "documents"],
-  ["pagamenti", "payments"],
-  ["appuntamenti", "appointments"],
-  ["attivita", "tasks"],
-  ["whatsapp_messaggi", "whatsapp_messages"],
-  ["modelli_documento", "document_templates"],
-  ["modelli_checklist", "checklist_templates"],
-  ["registro_attivita", "audit_log"],
-];
-const BLOCCO = 1000;
 
 /** Backup dei dati in ZIP (un CSV per tabella). Sede centrale: tutte le sedi; titolare: la propria. */
 export async function GET(req: NextRequest) {
@@ -54,23 +35,7 @@ export async function GET(req: NextRequest) {
   };
 
   (async () => {
-    const conteggi: string[] = [];
-    for (const [file, tabella] of TABELLE) {
-      const righe: Record<string, unknown>[] = [];
-      for (let da = 0; ; da += BLOCCO) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        let q = (supabase.from(tabella as any) as any).select("*").range(da, da + BLOCCO - 1);
-        if (sede) q = tabella === "offices" ? q.eq("id", sede) : ["document_templates", "checklist_templates"].includes(tabella) ? q.or(`office_id.is.null,office_id.eq.${sede}`) : q.eq("office_id", sede);
-        const { data, error } = await q;
-        if (error) throw new Error(`${tabella}: ${error.message}`);
-        righe.push(...(data as Record<string, unknown>[]));
-        if (data.length < BLOCCO) break;
-      }
-      // campi tecnici inutili nel backup
-      for (const r of righe) delete r.search_text;
-      aggiungi(`${file}.csv`, aCsv(righe));
-      conteggi.push(`${file}.csv: ${righe.length} righe`);
-    }
+    const conteggi = await esportaTabelle(supabase, sede, aggiungi);
     aggiungi(
       "LEGGIMI.txt",
       [

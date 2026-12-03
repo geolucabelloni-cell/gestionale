@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { richiediProfilo, type Profilo } from "@/lib/auth";
+import { richiediProfilo, richiediRuolo, type Profilo } from "@/lib/auth";
+import { eseguiBackup } from "@/lib/backup-notturno";
 import { controllaPassword } from "@/lib/password";
 
 type Esito = { errore?: string; ok?: string } | null;
@@ -138,4 +139,10 @@ export async function impostaImportazione(attiva: boolean) {
   await supabase.from("audit_log").insert({ azione: attiva ? "importazione_accesa" : "importazione_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
   revalidatePath("/", "layout");
   return { ok: attiva ? "Importazione attivata: la trovi nel menu a sinistra" : "Importazione disattivata" };
+}
+
+/** Avvia subito la copia notturna (solo sede centrale). Utile la prima volta, per non aspettare più notti. */
+export async function eseguiBackupOra() {
+  await richiediRuolo("admin_rete");
+  return eseguiBackup(createAdminClient(), 240);
 }

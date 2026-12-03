@@ -239,3 +239,19 @@ describe("7. cestino di clienti e pratiche", () => {
     assert.ok(await vede(op(), "case_checklist", "case_id", d.pratica));
   });
 });
+
+describe("8. spazio di backup", () => {
+  const percorso = () => `${d.milano}/${d.cli}/segreto.pdf`;
+  before(async () => {
+    await admin.storage.from("backup").upload(percorso(), new Blob(["%PDF-1.4"]), { upsert: true });
+  });
+  for (const [chi, c] of [["sede centrale", () => d.adm], ["operatore", () => d.op2.c], ["altra sede", () => d.tor.c], ["anonimo", () => nuovo()]]) {
+    test(`${chi}: non scarica copie`, async () => assert.ok(conErrore(await c().storage.from("backup").download(percorso()))));
+    test(`${chi}: non elenca copie`, async () => assert.ok(bloccato(await c().storage.from("backup").list(`${d.milano}/${d.cli}`))));
+    test(`${chi}: non cancella copie`, async () => {
+      await c().storage.from("backup").remove([percorso()]);
+      assert.ok(!(await admin.storage.from("backup").download(percorso())).error);
+    });
+    test(`${chi}: non scrive nello spazio di backup`, async () => assert.ok(conErrore(await c().storage.from("backup").upload(`dati/finto.zip`, new Blob(["x"])))));
+  }
+});

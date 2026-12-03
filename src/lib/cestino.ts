@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import { BUCKET } from "@/lib/documenti";
+import { BUCKET_BACKUP } from "@/lib/backup-notturno";
 
 export const GIORNI_CESTINO = 30;
 type Db = SupabaseClient<Database>;
@@ -14,6 +15,8 @@ async function rimuoviFile(admin: Db, percorsi: string[]) {
       console.error("Svuota cestino: file non rimossi", r.error.message);
       return false;
     }
+    // anche la copia nel backup: dopo i 30 giorni del cestino il documento va cancellato davvero
+    await admin.storage.from(BUCKET_BACKUP).remove(percorsi.slice(i, i + 100));
   }
   return true;
 }

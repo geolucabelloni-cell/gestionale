@@ -7,6 +7,11 @@ import { aiDisponibile } from "@/lib/ai/claude";
 import { FormSede, FormUtente, AzioniUtente } from "./forms";
 import { Avanzate } from "./avanzate";
 import { importazioneAttiva } from "@/lib/impostazioni";
+import { BackupNotturno } from "./backup-notturno";
+import type { StatoBackup } from "@/lib/backup-notturno";
+
+// «Esegui ora» del backup notturno può durare fino a 4 minuti
+export const maxDuration = 300;
 
 export default async function ImpostazioniPage({ searchParams }: PageProps<"/impostazioni">) {
   const sp = await searchParams;
@@ -16,6 +21,7 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
   const { data: sede } = await supabase.from("offices").select("*").eq("id", officeId).maybeSingle();
   if (!sede) notFound();
   const { data: utenti } = await supabase.from("profiles").select("id, nome_completo, email, ruolo, attivo").eq("office_id", officeId).order("nome_completo");
+  const { data: statoBackup } = await supabase.from("impostazioni_rete").select("valore").eq("chiave", "backup_stato").maybeSingle();
   const { data: segreto } = await createAdminClient().from("office_secrets").select("wa_access_token, callbell_api_token, callbell_webhook_token").eq("office_id", officeId).maybeSingle();
 
   // indirizzo pubblico: dalla configurazione, altrimenti ricavato dalla richiesta
@@ -36,9 +42,10 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
 
       <section className="card space-y-3 p-5">
         <h2 className="font-semibold">Backup dei dati</h2>
+        {p.ruolo === "admin_rete" && <BackupNotturno stato={(statoBackup?.valore as unknown as StatoBackup) ?? null} />}
         <p className="text-sm text-slate-600">
-          Scarica una copia di tutti i dati (clienti, diario, pratiche, agenda, attività, WhatsApp) in un file ZIP che si apre con Excel. I file dei documenti non sono inclusi.
-          Consigliato una volta a settimana, da conservare su un disco o cloud protetto.
+          Oltre alla copia automatica, puoi scaricare quando vuoi tutti i dati (clienti, diario, pratiche, agenda, attività, WhatsApp) in un file ZIP che si apre con Excel. I
+          file dei documenti non sono inclusi. Utile da conservare anche fuori da Supabase, ad esempio su un disco esterno.
         </p>
         <div className="flex flex-wrap gap-2">
           <a href={`/api/backup?sede=${officeId}`} className="btn-primary">

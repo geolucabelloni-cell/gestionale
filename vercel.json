@@ -1,4 +1,7 @@
 {
   "regions": ["fra1"],
-  "crons": [{ "path": "/api/cron/svuota-cestino", "schedule": "17 2 * * *" }]
+  "crons": [
+    { "path": "/api/cron/svuota-cestino", "schedule": "17 2 * * *" },
+    { "path": "/api/cron/backup", "schedule": "43 2 * * *" }
+  ]
 }

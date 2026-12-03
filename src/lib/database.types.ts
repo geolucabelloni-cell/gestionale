@@ -281,14 +281,14 @@ isOneToOne: false
                   ]
                 },"documents": {
                   Row: {
-                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null,"eliminato_at": string | null,"eliminato_da": string | null
+                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null,"eliminato_at": string | null,"eliminato_da": string | null,"backup_at": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"backup_at"?: string | null
                   }
                   Update: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"backup_at"?: string | null
                   }
                   Relationships: [
                     {
