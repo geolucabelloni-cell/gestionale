@@ -1,0 +1,8 @@
+-- Data di ultima modifica sugli appuntamenti: serve a riconoscere quando due persone
+-- modificano lo stesso appuntamento nello stesso momento (come già per clienti e pratiche).
+alter table public.appointments add column if not exists updated_at timestamptz not null default now();
+drop trigger if exists appointments_updated on public.appointments;
+create trigger appointments_updated before update on public.appointments
+  for each row execute function public.tocca_updated_at();
+
+notify pgrst, 'reload schema';

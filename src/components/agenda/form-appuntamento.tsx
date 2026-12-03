@@ -5,6 +5,7 @@ import { inviaSenzaReset } from "@/lib/form";
 import { X, Trash2 } from "lucide-react";
 import { eliminaAppuntamento, salvaAppuntamento } from "@/app/(app)/agenda/actions";
 import { ClientePicker, type ClienteScelto } from "@/components/cliente-picker";
+import { ControlloVersione } from "@/components/controllo-versione";
 
 export const TIPI_APPUNTAMENTO = [
   "Consulenza",
@@ -41,6 +42,8 @@ export type Appuntamento = {
   luogo: string;
   stato: string;
   note: string | null;
+  /** data di ultima modifica, per riconoscere le modifiche contemporanee */
+  versione?: string;
   cliente?: ClienteScelto;
 };
 
@@ -178,6 +181,7 @@ export function FormAppuntamento({
         </div>
 
         {stato?.errore && <p className={`text-sm ${conflitto ? "text-amber-700" : "text-red-600"}`}>{stato.errore}</p>}
+        <ControlloVersione versione={iniziale.versione} conflitto={stato?.modificaContemporanea} inAttesa={salvataggio} />
         <div className="flex items-center justify-between gap-2">
           {iniziale.id ? (
             <button

@@ -4,6 +4,7 @@ import { useActionState, useRef, useState, useTransition } from "react";
 import { inviaSenzaReset } from "@/lib/form";
 import { Sparkles, Upload } from "lucide-react";
 import { salvaCliente, aiEstraiDaDocumento } from "@/app/(app)/clienti/actions";
+import { ControlloVersione } from "@/components/controllo-versione";
 import { LINGUE, TIPI_PERMESSO } from "@/lib/format";
 import type { Database } from "@/lib/database.types";
 
@@ -196,6 +197,7 @@ export function ClienteForm({ cliente, sedi, aiAttiva }: { cliente?: Cliente; se
       </Sezione>
 
       {stato?.errore && <p className="text-sm text-red-600">{stato.errore}</p>}
+      <ControlloVersione versione={c.updated_at} conflitto={stato?.conflitto} inAttesa={salvataggio} />
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary" onClick={() => history.back()}>
           Annulla

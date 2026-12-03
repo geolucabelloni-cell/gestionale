@@ -9,6 +9,8 @@ import { normalizzaTelefono } from "@/lib/telefono";
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { analizzaDocumento, BUCKET, percorsoStorage } from "@/lib/documenti";
 import { applicaChecklistPredefinita } from "@/lib/checklist";
+import { aggiornaConVersione } from "@/lib/concorrenza";
+import { ETICHETTE_CLIENTE, ETICHETTE_PRATICA } from "@/lib/etichette-campi";
 import {
   AiNonConfigurata,
   AiRifiuto,
@@ -20,7 +22,7 @@ import {
 } from "@/lib/ai/claude";
 import type { Database, Json } from "@/lib/database.types";
 
-type Esito = { errore?: string; ok?: string; id?: string } | null;
+type Esito = { errore?: string; ok?: string; id?: string; conflitto?: boolean } | null;
 
 /** office_id dei record figli viene sempre ricopiato dal cliente da un trigger nel database. */
 const DA_TRIGGER = "00000000-0000-0000-0000-000000000000";
@@ -46,18 +48,13 @@ const testo = (f: FormData, k: string) => {
   return v === "" ? null : v;
 };
 
-export async function salvaCliente(_: Esito, f: FormData): Promise<Esito> {
-  const profilo = await richiediProfilo();
-  const supabase = await createClient();
-  const id = testo(f, "id");
-
+/** Valori dell'anagrafica letti dal modulo (usato anche per ricostruire il modulo originale). */
+function datiCliente(f: FormData) {
   const nome = testo(f, "nome");
   const cognome = testo(f, "cognome");
-  if (!nome || !cognome) return { errore: "Nome e cognome sono obbligatori" };
-
   const dati: Database["public"]["Tables"]["clients"]["Update"] = {
-    nome,
-    cognome,
+    nome: nome ?? undefined,
+    cognome: cognome ?? undefined,
     sesso: testo(f, "sesso"),
     data_nascita: testo(f, "data_nascita"),
     luogo_nascita: testo(f, "luogo_nascita"),
@@ -85,11 +82,24 @@ export async function salvaCliente(_: Esito, f: FormData): Promise<Esito> {
   };
   if (dati.consenso_privacy && !testo(f, "consenso_privacy_data")) dati.consenso_privacy_data = oggiISO();
   else dati.consenso_privacy_data = testo(f, "consenso_privacy_data");
+  return dati;
+}
+
+export async function salvaCliente(_: Esito, f: FormData): Promise<Esito> {
+  const profilo = await richiediProfilo();
+  const supabase = await createClient();
+  const id = testo(f, "id");
+
+  const nome = testo(f, "nome");
+  const cognome = testo(f, "cognome");
+  if (!nome || !cognome) return { errore: "Nome e cognome sono obbligatori" };
+
+  const dati = datiCliente(f);
 
   let clientId = id;
   if (id) {
-    const { error } = await supabase.from("clients").update(dati).eq("id", id);
-    if (error) return { errore: "Salvataggio non riuscito: " + error.message };
+    const r = await aggiornaConVersione({ db: supabase, tabella: "clients", id, dati, f, calcolaOriginale: datiCliente, etichette: ETICHETTE_CLIENTE });
+    if (r.errore) return { errore: r.errore, conflitto: r.conflitto };
     await log("modifica_cliente", "clients", id, null);
   } else {
     const officeId = profilo.ruolo === "admin_rete" ? (testo(f, "office_id") ?? profilo.office_id) : profilo.office_id;
@@ -198,6 +208,17 @@ export async function eliminaNota(noteId: string, clientId: string) {
 // ---------------------------------------------------------------------
 // Pratiche
 // ---------------------------------------------------------------------
+function datiPratica(f: FormData) {
+  return {
+    tipo: testo(f, "tipo"),
+    stato: (testo(f, "stato") ?? "aperta") as Database["public"]["Enums"]["stato_pratica"],
+    descrizione: testo(f, "descrizione"),
+    data_apertura: testo(f, "data_apertura") ?? oggiISO(),
+    prossima_scadenza: testo(f, "prossima_scadenza"),
+    riferimento_esterno: testo(f, "riferimento_esterno"),
+  };
+}
+
 export async function salvaPratica(_: Esito, f: FormData): Promise<Esito> {
   await richiediProfilo();
   const supabase = await createClient();
@@ -205,17 +226,10 @@ export async function salvaPratica(_: Esito, f: FormData): Promise<Esito> {
   const clientId = String(f.get("client_id"));
   const tipo = testo(f, "tipo");
   if (!tipo) return { errore: "Indica il tipo di pratica" };
-  const dati = {
-    tipo,
-    stato: (testo(f, "stato") ?? "aperta") as Database["public"]["Enums"]["stato_pratica"],
-    descrizione: testo(f, "descrizione"),
-    data_apertura: testo(f, "data_apertura") ?? oggiISO(),
-    prossima_scadenza: testo(f, "prossima_scadenza"),
-    riferimento_esterno: testo(f, "riferimento_esterno"),
-  };
+  const dati = { ...datiPratica(f), tipo };
   if (id) {
-    const { error } = await supabase.from("cases").update(dati).eq("id", id);
-    if (error) return { errore: error.message };
+    const r = await aggiornaConVersione({ db: supabase, tabella: "cases", id, dati, f, calcolaOriginale: datiPratica, etichette: ETICHETTE_PRATICA });
+    if (r.errore) return { errore: r.errore, conflitto: r.conflitto };
   } else {
     const { data: nuova, error } = await supabase.from("cases").insert({ ...dati, client_id: clientId, office_id: DA_TRIGGER }).select("id").single();
     if (error) return { errore: error.message };

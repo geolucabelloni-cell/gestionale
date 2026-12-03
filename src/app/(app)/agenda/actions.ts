@@ -6,17 +6,16 @@ import { richiediProfilo } from "@/lib/auth";
 import { romaToISO } from "@/lib/tempo";
 import { normalizzaTelefono } from "@/lib/telefono";
 import type { Database } from "@/lib/database.types";
+import { aggiornaConVersione } from "@/lib/concorrenza";
+import { ETICHETTE_APPUNTAMENTO } from "@/lib/etichette-campi";
 
-type Esito = { errore?: string; ok?: string } | null;
+type Esito = { errore?: string; ok?: string; modificaContemporanea?: boolean } | null;
 const t = (f: FormData, k: string) => {
   const v = String(f.get(k) ?? "").trim();
   return v === "" ? null : v;
 };
 
-export async function salvaAppuntamento(_: Esito, f: FormData): Promise<Esito> {
-  const p = await richiediProfilo();
-  const supabase = await createClient();
-  const id = t(f, "id");
+function datiAppuntamento(f: FormData) {
   const data = t(f, "data");
   const ora = t(f, "ora");
   const durata = Number(t(f, "durata") ?? 30);
@@ -41,6 +40,18 @@ export async function salvaAppuntamento(_: Esito, f: FormData): Promise<Esito> {
     note: t(f, "note"),
   };
 
+  return { dati, clientId };
+}
+
+export async function salvaAppuntamento(_: Esito, f: FormData): Promise<Esito> {
+  const p = await richiediProfilo();
+  const supabase = await createClient();
+  const id = t(f, "id");
+  const letti = datiAppuntamento(f);
+  if ("errore" in letti) return { errore: letti.errore };
+  const { dati, clientId } = letti;
+  const { inizio, fine } = dati;
+
   // avviso sovrapposizioni per lo stesso operatore
   if (dati.operatore_id) {
     let q = supabase
@@ -58,10 +69,24 @@ export async function salvaAppuntamento(_: Esito, f: FormData): Promise<Esito> {
   }
 
   const officeId = p.ruolo === "admin_rete" ? (t(f, "office_id") ?? p.office_id) : p.office_id;
-  const { error } = id
-    ? await supabase.from("appointments").update(dati).eq("id", id)
-    : await supabase.from("appointments").insert({ ...dati, office_id: officeId! });
-  if (error) return { errore: error.message };
+  if (id) {
+    const r = await aggiornaConVersione({
+      db: supabase,
+      tabella: "appointments",
+      id,
+      dati,
+      f,
+      calcolaOriginale: (o) => {
+        const x = datiAppuntamento(o);
+        return "errore" in x ? null : x.dati;
+      },
+      etichette: ETICHETTE_APPUNTAMENTO,
+    });
+    if (r.errore) return { errore: r.errore, modificaContemporanea: r.conflitto };
+  } else {
+    const { error } = await supabase.from("appointments").insert({ ...dati, office_id: officeId! });
+    if (error) return { errore: error.message };
+  }
   revalidatePath("/agenda");
   revalidatePath("/");
   if (clientId) revalidatePath(`/clienti/${clientId}`);

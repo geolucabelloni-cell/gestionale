@@ -30,6 +30,7 @@ export function inVista(a: Riga): ApptVista {
     luogo: a.luogo,
     stato: a.stato,
     note: a.note,
+    versione: a.updated_at,
     cliente: a.clients ? { id: a.clients.id, nome: a.clients.nome, cognome: a.clients.cognome } : null,
     nomeCliente: a.clients ? `${a.clients.cognome} ${a.clients.nome}` : (a.nominativo ?? ""),
     nomeOperatore: a.profiles?.nome_completo ?? null,

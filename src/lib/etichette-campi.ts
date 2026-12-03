@@ -1,0 +1,50 @@
+/** Nomi leggibili dei campi, per i messaggi sulle modifiche contemporanee. */
+export const ETICHETTE_CLIENTE: Record<string, string> = {
+  nome: "Nome",
+  cognome: "Cognome",
+  sesso: "Sesso",
+  data_nascita: "Data di nascita",
+  luogo_nascita: "Luogo di nascita",
+  cittadinanza: "Cittadinanza",
+  codice_fiscale: "Codice fiscale",
+  stato_civile: "Stato civile",
+  telefono: "Telefono",
+  whatsapp_attivo: "WhatsApp attivo",
+  email: "Email",
+  indirizzo: "Indirizzo",
+  citta: "Città",
+  cap: "CAP",
+  lingua_preferita: "Lingua preferita",
+  passaporto_numero: "Numero passaporto",
+  passaporto_scadenza: "Scadenza passaporto",
+  permesso_tipo: "Tipo di permesso",
+  permesso_numero: "Numero permesso",
+  permesso_scadenza: "Scadenza permesso",
+  note_generali: "Note generali",
+  consenso_privacy: "Consenso privacy",
+  consenso_privacy_data: "Data consenso privacy",
+  tags: "Etichette",
+};
+
+export const ETICHETTE_PRATICA: Record<string, string> = {
+  tipo: "Tipo di pratica",
+  stato: "Stato",
+  descrizione: "Descrizione",
+  data_apertura: "Data di apertura",
+  prossima_scadenza: "Prossima scadenza",
+  riferimento_esterno: "Riferimento esterno",
+};
+
+export const ETICHETTE_APPUNTAMENTO: Record<string, string> = {
+  client_id: "Cliente",
+  nominativo: "Nominativo",
+  telefono: "Telefono",
+  operatore_id: "Operatore",
+  titolo: "Titolo",
+  tipo: "Tipo",
+  inizio: "Data e ora",
+  fine: "Durata",
+  luogo: "Luogo",
+  stato: "Stato",
+  note: "Note",
+};

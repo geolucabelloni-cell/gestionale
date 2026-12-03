@@ -25,14 +25,14 @@ export type Database = {
           Tables: {
             "appointments": {
                   Row: {
-                    "client_id": string | null,"codice_esterno": string | null,"created_at": string,"created_by": string | null,"fine": string,"id": string,"inizio": string,"luogo": string,"nominativo": string | null,"note": string | null,"office_id": string,"operatore_id": string | null,"stato": Database["public"]['Enums']["stato_appuntamento"],"telefono": string | null,"tipo": string,"titolo": string
+                    "client_id": string | null,"codice_esterno": string | null,"created_at": string,"created_by": string | null,"fine": string,"id": string,"inizio": string,"luogo": string,"nominativo": string | null,"note": string | null,"office_id": string,"operatore_id": string | null,"stato": Database["public"]['Enums']["stato_appuntamento"],"telefono": string | null,"tipo": string,"titolo": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine": string,"id"?: string,"inizio": string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo": string
+                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine": string,"id"?: string,"inizio": string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine"?: string,"id"?: string,"inizio"?: string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo"?: string
+                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine"?: string,"id"?: string,"inizio"?: string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

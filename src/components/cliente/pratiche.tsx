@@ -4,6 +4,7 @@ import { useActionState, useState, useTransition } from "react";
 import { inviaSenzaReset } from "@/lib/form";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { eliminaPratica, salvaPratica } from "@/app/(app)/clienti/actions";
+import { ControlloVersione } from "@/components/controllo-versione";
 import { data, giorniA, STATI_PRATICA, TIPI_PRATICA } from "@/lib/format";
 import { BadgeScadenza } from "@/components/badge-scadenza";
 import type { Database } from "@/lib/database.types";
@@ -134,6 +135,7 @@ function FormPratica({ clientId, pratica, onChiudi }: { clientId: string; pratic
         <textarea name="descrizione" rows={3} defaultValue={pratica?.descrizione ?? ""} className="input" />
       </div>
       {stato?.errore && <p className="text-sm text-red-600 sm:col-span-2">{stato.errore}</p>}
+      <ControlloVersione versione={pratica?.updated_at} conflitto={stato?.conflitto} inAttesa={salvataggio} />
       <div className="flex justify-end gap-2 sm:col-span-2">
         <button type="button" className="btn-ghost" onClick={onChiudi}>
           Annulla
