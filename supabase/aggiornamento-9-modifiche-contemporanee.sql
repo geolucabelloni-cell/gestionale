@@ -1,5 +1,5 @@
 -- IOSTRANIERO: AGGIORNAMENTO 9 – protezione dalle modifiche contemporanee sugli appuntamenti.
--- Da eseguire DOPO aggiornamento-8-etichette.sql. Supabase -> SQL Editor -> New query -> Run.
+-- Si può eseguire anche se non hai ancora eseguito l'aggiornamento 8. Supabase -> SQL Editor -> New query -> Run.
 -- Si può rieseguire senza problemi.
 
 -- Data di ultima modifica sugli appuntamenti: serve a riconoscere quando due persone
