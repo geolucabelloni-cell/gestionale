@@ -281,14 +281,14 @@ isOneToOne: false
                   ]
                 },"documents": {
                   Row: {
-                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null
+                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null,"eliminato_at": string | null,"eliminato_da": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null
                   }
                   Update: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null
                   }
                   Relationships: [
                     {
@@ -627,6 +627,18 @@ isOneToOne: false
           Functions: {
             "aggiungi_etichette":
 { Args: { "dati": Json }; Returns: number
+                           },
+"cestina_documento":
+{ Args: { "documento": string }; Returns: undefined
+                           },
+"documenti_cestino":
+{ Args: { "cliente"?: string }; Returns: { "id": string; "nome": string; "client_id": string; "cliente_nome": string; "dimensione": number | null; "eliminato_at": string; "eliminato_da_nome": string | null; "giorni_rimasti": number }[]
+                           },
+"file_registrato":
+{ Args: { "percorso": string }; Returns: boolean
+                           },
+"ripristina_documento":
+{ Args: { "documento": string }; Returns: undefined
                            },
 "can_access_office":
 { Args: { "target": string }; Returns: boolean

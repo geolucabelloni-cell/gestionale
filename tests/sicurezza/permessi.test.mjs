@@ -167,3 +167,42 @@ describe("5. integrità", () => {
     assert.ok(bloccato(await d.op.c.from("clients").select("*")));
   });
 });
+
+describe("6. cestino dei documenti", () => {
+  // operatore attivo della stessa sede (quello del gruppo 5 viene disattivato)
+  before(async () => (d.op2 = await utente("operatore2@milano.test", "operatore", d.milano)));
+  const op = () => d.op2.c;
+  const esiste = async () => !!(await admin.from("documents").select("id").eq("id", d.doc).maybeSingle()).data;
+  const fileEsiste = async () => !(await admin.storage.from("documenti").download(d.file)).error;
+
+  test("l'operatore non cancella definitivamente un documento", async () => {
+    await op().from("documents").delete().eq("id", d.doc);
+    assert.ok(await esiste());
+  });
+  test("l'operatore non cancella il file di un documento registrato", async () => {
+    await op().storage.from("documenti").remove([d.file]);
+    assert.ok(await fileEsiste());
+  });
+  test("l'operatore non sovrascrive il file di un documento registrato", async () =>
+    assert.ok(conErrore(await op().storage.from("documenti").upload(d.file, new Blob(["falso"]), { upsert: true }))));
+  test("non si può segnare a mano un documento come eliminato", async () => assert.ok(conErrore(await op().from("documents").update({ eliminato_at: new Date().toISOString() }).eq("id", d.doc))));
+  test("un caricamento non registrato si può ancora rimuovere", async () => {
+    const orfano = `${d.milano}/${d.cli}/orfano.pdf`;
+    await op().storage.from("documenti").upload(orfano, new Blob(["x"]));
+    await op().storage.from("documenti").remove([orfano]);
+    assert.ok((await admin.storage.from("documenti").download(orfano)).error);
+  });
+  test("l'altra sede non sposta nel cestino i documenti di Milano", async () => assert.ok(conErrore(await d.tor.c.rpc("cestina_documento", { documento: d.doc }))));
+  test("cestino e ripristino nella propria sede", async () => {
+    assert.ok(!(await op().rpc("cestina_documento", { documento: d.doc })).error);
+    assert.ok(bloccato(await op().from("documents").select("id").eq("id", d.doc)), "nel cestino non compare più");
+    assert.ok(await fileEsiste(), "il file resta");
+    assert.equal((await op().rpc("documenti_cestino", { cliente: d.cli })).data.length, 1);
+    assert.equal((await d.tor.c.rpc("documenti_cestino", {})).data.length, 0, "l'altra sede non vede il cestino");
+    assert.ok(conErrore(await d.tor.c.rpc("ripristina_documento", { documento: d.doc })));
+    await op().storage.from("documenti").remove([d.file]);
+    assert.ok(await fileEsiste(), "il file nel cestino non si cancella dal browser");
+    assert.ok(!(await op().rpc("ripristina_documento", { documento: d.doc })).error);
+    assert.ok(!bloccato(await op().from("documents").select("id").eq("id", d.doc)));
+  });
+});

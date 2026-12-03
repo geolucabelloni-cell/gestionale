@@ -244,15 +244,16 @@ async function SchedaPagamenti({ clientId, puoAnnullare }: { clientId: string; p
 
 async function SchedaDocumenti({ clientId, officeId }: { clientId: string; officeId: string }) {
   const supabase = await createClient();
-  const [{ data: cartelle }, { data: documenti }] = await Promise.all([
+  const [{ data: cartelle }, { data: documenti }, { data: cestino }] = await Promise.all([
     supabase.from("folders").select("id, nome, parent_id").eq("client_id", clientId).order("nome"),
     supabase
       .from("documents")
       .select("id, nome, folder_id, mime_type, dimensione, origine, ai_riepilogo, ai_tipo_documento, created_at")
       .eq("client_id", clientId)
       .order("created_at", { ascending: false }),
+    supabase.rpc("documenti_cestino", { cliente: clientId }),
   ]);
-  return <Archivio clientId={clientId} officeId={officeId} cartelle={cartelle ?? []} documenti={documenti ?? []} aiAttiva={aiDisponibile()} />;
+  return <Archivio clientId={clientId} officeId={officeId} cartelle={cartelle ?? []} documenti={documenti ?? []} cestino={cestino ?? []} aiAttiva={aiDisponibile()} />;
 }
 
 async function SchedaAgenda({ cliente }: { cliente: { id: string; nome: string; cognome: string } }) {

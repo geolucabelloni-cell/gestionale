@@ -164,11 +164,15 @@ export async function eliminaCliente(clientId: string) {
   const profilo = await richiediProfilo();
   if (profilo.ruolo === "operatore") return { errore: "Solo il titolare può eliminare un cliente" };
   const supabase = await createClient();
-  const { data: docs } = await supabase.from("documents").select("storage_path").eq("client_id", clientId);
   const { data: cli } = await supabase.from("clients").select("office_id, nome, cognome").eq("id", clientId).single();
-  const { error } = await supabase.from("clients").delete().eq("id", clientId);
+  if (!cli) return { errore: "Cliente non trovato" };
+  // file di tutti i documenti, compresi quelli nel cestino (accesso al cliente già verificato sopra)
+  const admin = createAdminClient();
+  const { data: docs } = await admin.from("documents").select("storage_path").eq("client_id", clientId);
+  const { data: eliminati, error } = await supabase.from("clients").delete().eq("id", clientId).select("id");
   if (error) return { errore: error.message };
-  if (docs?.length) await supabase.storage.from(BUCKET).remove(docs.map((d) => d.storage_path));
+  if (!eliminati?.length) return { errore: "Eliminazione non consentita" };
+  for (let i = 0; i < (docs?.length ?? 0); i += 500) await admin.storage.from(BUCKET).remove(docs!.slice(i, i + 500).map((d) => d.storage_path));
   await log("elimina_cliente", "clients", clientId, cli?.office_id ?? null, { nome: `${cli?.nome} ${cli?.cognome}` });
   revalidatePath("/clienti");
   redirect("/clienti");
@@ -358,14 +362,23 @@ export async function rinominaDocumento(documentId: string, nome: string, client
   revalidatePath(`/clienti/${clientId}`);
 }
 
+/** Sposta il documento nel cestino: resta recuperabile per 30 giorni. */
 export async function eliminaDocumento(documentId: string, clientId: string) {
+  await richiediProfilo();
   const supabase = await createClient();
-  const { data: doc } = await supabase.from("documents").select("storage_path, nome, office_id").eq("id", documentId).single();
-  if (!doc) return;
-  await supabase.from("documents").delete().eq("id", documentId);
-  await supabase.storage.from(BUCKET).remove([doc.storage_path]);
-  await log("elimina_documento", "documents", documentId, doc.office_id, { nome: doc.nome });
+  const { error } = await supabase.rpc("cestina_documento", { documento: documentId });
+  if (error) return { errore: "Eliminazione non riuscita" };
   revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Documento spostato nel cestino" };
+}
+
+export async function ripristinaDocumento(documentId: string, clientId: string) {
+  await richiediProfilo();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("ripristina_documento", { documento: documentId });
+  if (error) return { errore: "Ripristino non riuscito" };
+  revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Documento ripristinato" };
 }
 
 // ---------------------------------------------------------------------

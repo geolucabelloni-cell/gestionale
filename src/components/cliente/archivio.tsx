@@ -28,6 +28,7 @@ import {
   spostaDocumento,
 } from "@/app/(app)/clienti/actions";
 import { dataOra, dimensione } from "@/lib/format";
+import { CestinoDocumenti, type DocumentoCestino } from "./cestino-documenti";
 
 type Cartella = { id: string; nome: string; parent_id: string | null };
 type Documento = {
@@ -48,8 +49,8 @@ function nomeSicuro(nome: string) {
   return nome.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9._ -]/g, "").replace(/\s+/g, "_").slice(0, 120) || "file";
 }
 
-export function Archivio(props: { clientId: string; officeId: string; cartelle: Cartella[]; documenti: Documento[]; aiAttiva: boolean }) {
-  const { clientId, officeId, cartelle, documenti, aiAttiva } = props;
+export function Archivio(props: { clientId: string; officeId: string; cartelle: Cartella[]; documenti: Documento[]; cestino: DocumentoCestino[]; aiAttiva: boolean }) {
+  const { clientId, officeId, cartelle, documenti, cestino, aiAttiva } = props;
   const [selezionata, setSelezionata] = useState<string>(TUTTI);
   const [aperte, setAperte] = useState<Set<string>>(new Set());
   const [messaggio, setMessaggio] = useState<{ tipo: "ok" | "errore"; testo: string } | null>(null);
@@ -263,6 +264,7 @@ export function Archivio(props: { clientId: string; officeId: string; cartelle: 
             />
           ))}
         </div>
+        <CestinoDocumenti clientId={clientId} documenti={cestino} onEsito={esito} />
       </div>
     </div>
   );
@@ -343,7 +345,7 @@ function RigaDocumento(p: {
         <button
           className="btn-ghost px-2 text-red-600"
           title="Elimina"
-          onClick={() => confirm(`Eliminare "${d.nome}"?`) && avvia(() => eliminaDocumento(d.id, clientId))}
+          onClick={() => confirm(`Spostare "${d.nome}" nel cestino?\nPotrai recuperarlo per 30 giorni.`) && avvia(async () => p.onEsito(await eliminaDocumento(d.id, clientId)))}
         >
           <Trash2 size={15} />
         </button>

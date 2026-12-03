@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBBLICHE = ["/login", "/password-dimenticata", "/auth/conferma", "/api/whatsapp/webhook", "/api/callbell/webhook"];
+const PUBBLICHE = ["/login", "/password-dimenticata", "/auth/conferma", "/api/whatsapp/webhook", "/api/callbell/webhook", "/api/cron"];
 
 export async function updateSession(request: NextRequest) {
   // Link dell'email di Supabase (modello standard): se arriva sulla pagina iniziale con ?code=,
