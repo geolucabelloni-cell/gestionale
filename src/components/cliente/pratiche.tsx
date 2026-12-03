@@ -78,7 +78,7 @@ export function Pratiche({
             <button className="btn-ghost px-2" onClick={() => setModifica(p)}>
               <Pencil size={15} />
             </button>
-            <button className="btn-ghost px-2 text-red-600" onClick={() => confirm("Eliminare la pratica?") && avvia(() => eliminaPratica(p.id, clientId))}>
+            <button className="btn-ghost px-2 text-red-600" title="Elimina pratica" onClick={() => confirm("Spostare la pratica nel cestino?\nSi può ripristinare dalla pagina Cestino per 30 giorni.") && avvia(async () => { const r = await eliminaPratica(p.id, clientId); if (r?.errore) alert(r.errore); })}>
               <Trash2 size={15} />
             </button>
           </div>

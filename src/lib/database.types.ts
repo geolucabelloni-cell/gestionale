@@ -133,14 +133,14 @@ isOneToOne: false
                   ]
                 },"cases": {
                   Row: {
-                    "client_id": string,"codice_esterno": string | null,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string
+                    "client_id": string,"codice_esterno": string | null,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string,"eliminato_at": string | null,"eliminato_da": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id": string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string
+                    "client_id": string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string,"eliminato_at"?: string | null,"eliminato_da"?: string | null
                   }
                   Update: {
-                    "client_id"?: string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string
+                    "client_id"?: string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string,"eliminato_at"?: string | null,"eliminato_da"?: string | null
                   }
                   Relationships: [
                     {
@@ -235,14 +235,14 @@ isOneToOne: false
                   ]
                 },"clients": {
                   Row: {
-                    "ai_riassunto": string | null,"ai_riassunto_at": string | null,"ai_riassunto_note": number | null,"cap": string | null,"citta": string | null,"cittadinanza": string | null,"codice": number,"codice_esterno": string | null,"codice_fiscale": string | null,"cognome": string,"consenso_privacy": boolean,"consenso_privacy_data": string | null,"created_at": string,"created_by": string | null,"data_nascita": string | null,"email": string | null,"id": string,"indirizzo": string | null,"lingua_preferita": string,"luogo_nascita": string | null,"nome": string,"note_generali": string | null,"office_id": string,"passaporto_numero": string | null,"passaporto_scadenza": string | null,"permesso_numero": string | null,"permesso_scadenza": string | null,"permesso_tipo": string | null,"search_text": string | null,"sesso": string | null,"stato_civile": string | null,"tags": (string)[],"telefono": string | null,"updated_at": string,"whatsapp_attivo": boolean
+                    "ai_riassunto": string | null,"ai_riassunto_at": string | null,"ai_riassunto_note": number | null,"cap": string | null,"citta": string | null,"cittadinanza": string | null,"codice": number,"codice_esterno": string | null,"codice_fiscale": string | null,"cognome": string,"consenso_privacy": boolean,"consenso_privacy_data": string | null,"created_at": string,"created_by": string | null,"data_nascita": string | null,"email": string | null,"id": string,"indirizzo": string | null,"lingua_preferita": string,"luogo_nascita": string | null,"nome": string,"note_generali": string | null,"office_id": string,"passaporto_numero": string | null,"passaporto_scadenza": string | null,"permesso_numero": string | null,"permesso_scadenza": string | null,"permesso_tipo": string | null,"search_text": string | null,"sesso": string | null,"stato_civile": string | null,"tags": (string)[],"telefono": string | null,"updated_at": string,"whatsapp_attivo": boolean,"eliminato_at": string | null,"eliminato_da": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome": string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome": string,"note_generali"?: string | null,"office_id": string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
+                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome": string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome": string,"note_generali"?: string | null,"office_id": string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean,"eliminato_at"?: string | null,"eliminato_da"?: string | null
                   }
                   Update: {
-                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome"?: string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome"?: string,"note_generali"?: string | null,"office_id"?: string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
+                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome"?: string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome"?: string,"note_generali"?: string | null,"office_id"?: string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean,"eliminato_at"?: string | null,"eliminato_da"?: string | null
                   }
                   Relationships: [
                     {
@@ -627,6 +627,27 @@ isOneToOne: false
           Functions: {
             "aggiungi_etichette":
 { Args: { "dati": Json }; Returns: number
+                           },
+"cestina_cliente":
+{ Args: { "cliente": string }; Returns: undefined
+                           },
+"cestina_pratica":
+{ Args: { "pratica": string }; Returns: undefined
+                           },
+"cestino_elenco":
+{ Args: Record<PropertyKey, never>; Returns: { "tipo": string; "id": string; "descrizione": string; "client_id": string; "cliente_nome": string; "eliminato_at": string; "eliminato_da_nome": string | null; "giorni_rimasti": number }[]
+                           },
+"cliente_nel_cestino":
+{ Args: { "cliente": string }; Returns: boolean
+                           },
+"pratica_nel_cestino":
+{ Args: { "pratica": string }; Returns: boolean
+                           },
+"ripristina_cliente":
+{ Args: { "cliente": string }; Returns: undefined
+                           },
+"ripristina_pratica":
+{ Args: { "pratica": string }; Returns: undefined
                            },
 "cestina_documento":
 { Args: { "documento": string }; Returns: undefined

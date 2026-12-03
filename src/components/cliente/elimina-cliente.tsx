@@ -10,7 +10,7 @@ export function EliminaCliente({ clientId }: { clientId: string }) {
       className="btn-danger"
       disabled={inCorso}
       onClick={() => {
-        if (confirm("Eliminare definitivamente il cliente con diario, pratiche e documenti? L'operazione non è reversibile.")) {
+        if (confirm("Spostare il cliente nel cestino, con diario, pratiche, documenti e pagamenti?\nSi può ripristinare dalla pagina Cestino per 30 giorni, poi viene cancellato definitivamente.")) {
           avvia(async () => {
             const r = await eliminaCliente(clientId);
             if (r?.errore) alert(r.errore);

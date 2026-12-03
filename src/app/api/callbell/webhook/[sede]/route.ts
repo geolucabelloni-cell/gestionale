@@ -56,7 +56,7 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/callbell/we
       }
     } else {
       // messaggio inviato dallo studio direttamente dall'app Callbell: lo registriamo per avere lo storico completo
-      const { data: cli } = await db.from("clients").select("id").eq("office_id", sede).eq("telefono", ev.telefono).limit(1).maybeSingle();
+      const { data: cli } = await db.from("clients").select("id").eq("office_id", sede).eq("telefono", ev.telefono).is("eliminato_at", null).limit(1).maybeSingle();
       const { error } = await db.from("whatsapp_messages").insert({
         office_id: sede,
         client_id: cli?.id ?? null,

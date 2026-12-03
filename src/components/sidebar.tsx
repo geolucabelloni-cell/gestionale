@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X } from "lucide-react";
+import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X, Trash2 } from "lucide-react";
 
 type Props = {
   nomeStudio: string;
@@ -32,6 +32,7 @@ export function Sidebar(p: Props) {
       : []),
     ...(p.ruoloCodice === "admin_rete" ? [{ href: "/rete", label: "Rete franchising", icon: Network }] : []),
     ...(p.mostraImportazione ? [{ href: "/importa", label: "Importa da TeamSystem", icon: Upload }] : []),
+    { href: "/cestino", label: "Cestino", icon: Trash2 },
   ];
   const attiva = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 

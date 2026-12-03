@@ -90,6 +90,7 @@ export async function registraInArrivo(
     .select("id")
     .eq("office_id", officeId)
     .eq("telefono", m.telefono)
+    .is("eliminato_at", null)
     .order("created_at")
     .limit(1)
     .maybeSingle();

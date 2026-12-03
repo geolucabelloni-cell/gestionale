@@ -45,7 +45,7 @@ export async function inviaRisposta(officeId: string, telefono: string, testo: s
   } catch (e) {
     return { errore: e instanceof Error ? e.message : "Invio non riuscito" };
   }
-  const { data: cli } = await db.from("clients").select("id").eq("office_id", officeId).eq("telefono", telefono).limit(1).maybeSingle();
+  const { data: cli } = await db.from("clients").select("id").eq("office_id", officeId).eq("telefono", telefono).is("eliminato_at", null).limit(1).maybeSingle();
   await db.from("whatsapp_messages").insert({
     office_id: officeId,
     client_id: cli?.id ?? null,

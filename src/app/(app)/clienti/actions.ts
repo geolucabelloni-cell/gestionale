@@ -164,18 +164,12 @@ export async function eliminaCliente(clientId: string) {
   const profilo = await richiediProfilo();
   if (profilo.ruolo === "operatore") return { errore: "Solo il titolare può eliminare un cliente" };
   const supabase = await createClient();
-  const { data: cli } = await supabase.from("clients").select("office_id, nome, cognome").eq("id", clientId).single();
-  if (!cli) return { errore: "Cliente non trovato" };
-  // file di tutti i documenti, compresi quelli nel cestino (accesso al cliente già verificato sopra)
-  const admin = createAdminClient();
-  const { data: docs } = await admin.from("documents").select("storage_path").eq("client_id", clientId);
-  const { data: eliminati, error } = await supabase.from("clients").delete().eq("id", clientId).select("id");
-  if (error) return { errore: error.message };
-  if (!eliminati?.length) return { errore: "Eliminazione non consentita" };
-  for (let i = 0; i < (docs?.length ?? 0); i += 500) await admin.storage.from(BUCKET).remove(docs!.slice(i, i + 500).map((d) => d.storage_path));
-  await log("elimina_cliente", "clients", clientId, cli?.office_id ?? null, { nome: `${cli?.nome} ${cli?.cognome}` });
+  // nel cestino per 30 giorni, con diario, pratiche, documenti e pagamenti (registro nel database)
+  const { error } = await supabase.rpc("cestina_cliente", { cliente: clientId });
+  if (error) return { errore: "Eliminazione non riuscita" };
   revalidatePath("/clienti");
-  redirect("/clienti");
+  revalidatePath("/cestino");
+  redirect("/clienti?cestinato=1");
 }
 
 // ---------------------------------------------------------------------
@@ -244,10 +238,14 @@ export async function salvaPratica(_: Esito, f: FormData): Promise<Esito> {
   return { ok: "Pratica salvata" };
 }
 
+/** Sposta la pratica nel cestino: resta recuperabile per 30 giorni. */
 export async function eliminaPratica(id: string, clientId: string) {
+  await richiediProfilo();
   const supabase = await createClient();
-  await supabase.from("cases").delete().eq("id", id);
+  const { error } = await supabase.rpc("cestina_pratica", { pratica: id });
+  if (error) return { errore: "Eliminazione non riuscita" };
   revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Pratica spostata nel cestino" };
 }
 
 // ---------------------------------------------------------------------

@@ -206,3 +206,36 @@ describe("6. cestino dei documenti", () => {
     assert.ok(!bloccato(await op().from("documents").select("id").eq("id", d.doc)));
   });
 });
+
+describe("7. cestino di clienti e pratiche", () => {
+  const op = () => d.op2.c;
+  const vede = async (c, tabella, campo, valore) => !bloccato(await c.from(tabella).select("id").eq(campo, valore));
+
+  test("l'operatore non sposta clienti nel cestino", async () => assert.ok(conErrore(await op().rpc("cestina_cliente", { cliente: d.cli }))));
+  test("il titolare dell'altra sede non sposta nel cestino i clienti di Milano", async () => assert.ok(conErrore(await d.tor.c.rpc("cestina_cliente", { cliente: d.cli }))));
+  test("non si segna a mano un cliente come eliminato", async () => {
+    await op().from("clients").update({ eliminato_at: new Date().toISOString() }).eq("id", d.cli);
+    assert.equal((await admin.from("clients").select("eliminato_at").eq("id", d.cli).single()).data.eliminato_at, null);
+  });
+  test("cliente nel cestino: sparisce con tutto il contenuto, poi si ripristina", async () => {
+    assert.ok(!(await d.adm.rpc("cestina_cliente", { cliente: d.cli })).error);
+    for (const [t, campo] of [["clients", "id"], ["client_notes", "client_id"], ["cases", "client_id"], ["documents", "client_id"], ["payments", "client_id"], ["appointments", "client_id"], ["tasks", "client_id"]])
+      assert.ok(!(await vede(op(), t, campo, d.cli)), `${t} ancora visibile`);
+    assert.ok(!(await vede(op(), "case_checklist", "case_id", d.pratica)), "checklist ancora visibile");
+    assert.ok(conErrore(await op().from("client_notes").insert({ client_id: d.cli, office_id: d.milano, numero: 0, testo: "nota fantasma" })), "nota su cliente nel cestino");
+    assert.ok(conErrore(await op().rpc("ripristina_cliente", { cliente: d.cli })), "l'operatore non ripristina clienti");
+    const elenco = (await op().rpc("cestino_elenco")).data;
+    assert.ok(elenco.some((v) => v.tipo === "cliente" && v.id === d.cli));
+    assert.equal((await d.tor.c.rpc("cestino_elenco")).data.length, 0, "l'altra sede non vede il cestino");
+    assert.ok(!(await d.adm.rpc("ripristina_cliente", { cliente: d.cli })).error);
+    for (const t of ["client_notes", "cases", "documents", "payments", "appointments"]) assert.ok(await vede(op(), t, "client_id", d.cli), `${t} non tornato`);
+  });
+  test("pratica nel cestino: sparisce con la checklist, poi si ripristina", async () => {
+    assert.ok(conErrore(await d.tor.c.rpc("cestina_pratica", { pratica: d.pratica })), "l'altra sede non la tocca");
+    assert.ok(!(await op().rpc("cestina_pratica", { pratica: d.pratica })).error);
+    assert.ok(!(await vede(op(), "cases", "id", d.pratica)));
+    assert.ok(!(await vede(op(), "case_checklist", "case_id", d.pratica)));
+    assert.ok(!(await op().rpc("ripristina_pratica", { pratica: d.pratica })).error);
+    assert.ok(await vede(op(), "case_checklist", "case_id", d.pratica));
+  });
+});

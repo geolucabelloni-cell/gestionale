@@ -27,6 +27,15 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
 
   return (
     <div className="mx-auto max-w-6xl">
+      {sp.cestinato === "1" && (
+        <p className="mb-4 rounded-lg bg-green-50 px-4 py-2 text-sm text-green-800">
+          Cliente spostato nel cestino. Puoi ripristinarlo entro 30 giorni dalla pagina{" "}
+          <Link href="/cestino" className="font-medium underline">
+            Cestino
+          </Link>
+          .
+        </p>
+      )}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Clienti</h1>
