@@ -30,7 +30,7 @@ export default async function AgendaPage({ searchParams }: PageProps<"/agenda">)
   ]);
 
   return (
-    <div className="mx-auto max-w-7xl">
+    <div className="mx-auto max-w-[1920px]">
       <AgendaSettimana
         giorni={giorni}
         oggi={oggi}
