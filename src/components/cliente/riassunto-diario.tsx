@@ -6,7 +6,7 @@ import { aiRiassunto } from "@/app/(app)/clienti/actions";
 import { dataOra } from "@/lib/format";
 
 /** Riassunto di tutto il diario, salvato nella scheda: si legge subito e si aggiorna quando servono le novità. */
-export function RiassuntoDiario(p: { clientId: string; testo: string | null; aggiornatoIl: string | null; noteAllora: number | null; noteTotali: number; aiAttiva: boolean }) {
+export function RiassuntoDiario(p: { clientId: string; testo: string | null; aggiornatoIl: string | null; noteAllora: number | null; noteTotali: number; aiAttiva: boolean; className?: string }) {
   const [aperto, setAperto] = useState(true);
   const [errore, setErrore] = useState<string | null>(null);
   const [inCorso, avvia] = useTransition();
@@ -22,7 +22,7 @@ export function RiassuntoDiario(p: { clientId: string; testo: string | null; agg
     });
 
   return (
-    <section className="card mb-6 border-violet-200 bg-gradient-to-br from-violet-50/60 to-white">
+    <section className={`card border-violet-200 bg-gradient-to-br from-violet-50/60 to-white ${p.className ?? "mb-6"}`}>
       <div className="flex flex-wrap items-center gap-2 px-4 py-3">
         <Sparkles size={18} className="text-violet-600" />
         <h2 className="font-semibold">Riassunto del diario</h2>

@@ -3,7 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { richiediRuolo } from "@/lib/auth";
 import { importazioneAttiva } from "@/lib/impostazioni";
-import { romaToISO } from "@/lib/tempo";
+import { oggiRoma, romaToISO } from "@/lib/tempo";
 import type { ClienteTS, DubbioTS, ImpegnoTS, NotaTS, PagamentoTS, PraticaTS } from "@/lib/teamsystem";
 import { AiNonConfigurata, classificaNomiDocumenti, estraiDatiDocumento, mimeSupportatoDaAi, suggerisciAbbinamenti, type DatiDocumento } from "@/lib/ai/claude";
 import type { Database } from "@/lib/database.types";
@@ -126,6 +126,7 @@ export async function tsNote(officeId: string, note: NotaTS[], clienti: Mappa): 
 export async function tsImpegni(officeId: string, impegni: ImpegnoTS[], clienti: Mappa, pratiche: Mappa): Promise<Esito<null>> {
   try {
     const { supabase } = await autorizza(officeId);
+    const oggi = oggiRoma();
     const attivita = impegni
       .filter((i) => i.tipo === "attivita")
       .map((i) => ({
@@ -137,7 +138,8 @@ export async function tsImpegni(officeId: string, impegni: ImpegnoTS[], clienti:
         descrizione: i.descrizione,
         scadenza: i.data,
         priorita: (i.importante ? "alta" : "normale") as Database["public"]["Enums"]["priorita"],
-        stato: (i.fatto ? "fatto" : "da_fare") as Database["public"]["Enums"]["stato_attivita"],
+        // le attività con data già passata sono storia: arrivano come fatte, altrimenti risulterebbero migliaia di scadute
+        stato: (i.fatto || (i.data !== null && i.data < oggi) ? "fatto" : "da_fare") as Database["public"]["Enums"]["stato_attivita"],
         origine: "importazione",
       }));
     const appuntamenti = impegni

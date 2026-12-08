@@ -62,7 +62,13 @@ test("backup TeamSystem: lettura dello ZIP, dati, documenti, ripresa senza doppi
   const { data: app } = await db.from("appointments").select("titolo").eq("client_id", aabdou!.id);
   expect(app!.map((a) => a.titolo)).toEqual(["Appuntamento firma"]);
   const { count: attivita } = await db.from("tasks").select("id", { count: "exact", head: true }).eq("client_id", gashi!.id).eq("origine", "importazione");
-  expect(attivita).toBe(1);
+  expect(attivita).toBe(2);
+  // l'attività con data passata e mai chiusa arriva già fatta (non gonfia il numero delle scadute); quella futura resta da fare
+  const { data: att } = await db.from("tasks").select("titolo, stato").eq("client_id", gashi!.id).eq("origine", "importazione").order("scadenza");
+  expect(att!.map((t) => [t.titolo, t.stato])).toEqual([
+    ["Vecchio adempimento mai chiuso", "fatto"],
+    ["Inserire Carta identità", "da_fare"],
+  ]);
 
   // ripetere l'importazione non crea doppioni
   await page.getByRole("button", { name: "Ripeti l'importazione dei dati" }).click();

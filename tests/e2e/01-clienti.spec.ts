@@ -34,7 +34,7 @@ test("anagrafica, diario, archivio, pratica con checklist e documenti PDF", asyn
   // diario: numerazione progressiva e proposta di attività dall'AI
   for (const t of ["Prima visita: portato passaporto.", "Manca il CUD. Impronte in Questura il 3 dicembre alle 10:30."]) {
     await page.fill("textarea[name=testo]", t);
-    await page.click("button:has-text('Aggiungi al diario')");
+    await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
     await expect(page.getByText(t)).toBeVisible();
   }
   await expect(page.locator("span.badge", { hasText: "n. 2" })).toBeVisible();

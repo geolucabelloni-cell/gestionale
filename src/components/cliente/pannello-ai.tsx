@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Sparkles, Send } from "lucide-react";
 import { aiDomanda } from "@/app/(app)/clienti/actions";
 
-export function PannelloAi({ clientId, attiva }: { clientId: string; attiva: boolean }) {
+export function PannelloAi({ clientId, attiva, className }: { clientId: string; attiva: boolean; className?: string }) {
   const [risposta, setRisposta] = useState<string | null>(null);
   const [errore, setErrore] = useState<string | null>(null);
   const [domanda, setDomanda] = useState("");
@@ -21,7 +21,7 @@ export function PannelloAi({ clientId, attiva }: { clientId: string; attiva: boo
     });
 
   return (
-    <div className="card mb-4 border-violet-200 bg-gradient-to-br from-violet-50/60 to-white p-4">
+    <div className={`card border-violet-200 bg-gradient-to-br from-violet-50/60 to-white p-4 ${className ?? "mb-4"}`}>
       <div className="flex flex-wrap items-center gap-2">
         <Sparkles size={18} className="text-violet-600" />
         <span className="font-medium">Assistente AI</span>

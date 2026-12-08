@@ -50,37 +50,34 @@ export function Diario({ clientId, note, puoEliminare, aiAttiva }: { clientId: s
   const perNumero = new Map(note.map((n) => [n.id, n.numero]));
 
   return (
-    <div className="space-y-6">
-      <form ref={formRef} method="post" onSubmit={inviaSenzaReset(azione)} className="card space-y-2 p-3">
+    <div className="space-y-4">
+      <form ref={formRef} method="post" onSubmit={inviaSenzaReset(azione)} className="card p-2.5">
         <input type="hidden" name="client_id" value={clientId} />
         {rettifica && <input type="hidden" name="rettifica_di" value={rettifica.id} />}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">{rettifica ? `Rettifica della nota n. ${rettifica.numero}` : "Nuova nota"}</h2>
-          <div className="flex items-center gap-2">
-            <label className="text-sm text-slate-500" htmlFor="data_visita">
-              Data visita
-            </label>
-            <input id="data_visita" type="date" name="data_visita" defaultValue={oggi} max={oggi} className="input w-auto" />
-          </div>
-        </div>
-        <textarea
-          name="testo"
-          rows={3}
-          required
-          className="input"
-          placeholder="Cosa è successo oggi: documenti consegnati, richieste del cliente, prossimi passi…"
-        />
-        {stato?.errore && <p className="text-sm text-red-600">{stato.errore}</p>}
-        <div className="flex justify-end gap-2">
-          {rettifica && (
-            <button type="button" className="btn-ghost" onClick={() => setRettifica(null)}>
+        {rettifica && (
+          <div className="mb-2 flex items-center justify-between px-1 text-sm">
+            <span className="font-medium text-amber-700">Rettifica della nota n. {rettifica.numero}</span>
+            <button type="button" className="btn-ghost px-2 py-0.5 text-xs" onClick={() => setRettifica(null)}>
               Annulla rettifica
             </button>
-          )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-start gap-2">
+          {/* una riga sola che si allarga mentre si scrive */}
+          <textarea
+            name="testo"
+            rows={1}
+            required
+            aria-label="Nuova nota"
+            className="input field-sizing-content max-h-80 min-h-10 min-w-60 flex-1 resize-none"
+            placeholder="Nuova nota: cosa è successo oggi, documenti consegnati, prossimi passi…"
+          />
+          <input id="data_visita" type="date" name="data_visita" defaultValue={oggi} max={oggi} aria-label="Data visita" title="Data visita" className="input w-auto" />
           <button className="btn-primary" disabled={salvataggio}>
-            {salvataggio ? "Salvataggio…" : "Aggiungi al diario"}
+            {salvataggio ? "Salvataggio…" : "Aggiungi"}
           </button>
         </div>
+        {stato?.errore && <p className="mt-2 px-1 text-sm text-red-600">{stato.errore}</p>}
       </form>
 
       {statoAi && <p className="animate-pulse text-sm text-violet-700">{statoAi}</p>}

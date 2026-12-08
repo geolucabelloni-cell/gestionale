@@ -4,13 +4,11 @@ import { Pencil, MessageCircle, Phone, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { richiediProfilo } from "@/lib/auth";
 import { aiDisponibile } from "@/lib/ai/claude";
-import { data, dataTraGiorni, giorniA, LINGUE, STATI_PRATICA } from "@/lib/format";
+import { data, dataTraGiorni, giorniA, istanteFa, LINGUE, ora, STATI_PRATICA } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
-import { BadgeScadenza } from "@/components/badge-scadenza";
 import { Diario } from "@/components/cliente/diario";
 import { Archivio } from "@/components/cliente/archivio";
 import { Pratiche } from "@/components/cliente/pratiche";
-import { PannelloAi } from "@/components/cliente/pannello-ai";
 import { ChatWhatsapp } from "@/components/chat-whatsapp";
 import { EliminaCliente } from "@/components/cliente/elimina-cliente";
 import { AppuntamentiCliente } from "@/components/agenda/appuntamenti-cliente";
@@ -22,7 +20,8 @@ import { PulsanteGeneraDocumento } from "@/components/cliente/genera-documento";
 import { oggiRoma } from "@/lib/tempo";
 import { euro } from "@/lib/importi";
 import { Pagamenti } from "@/components/cliente/pagamenti";
-import { RiassuntoDiario } from "@/components/cliente/riassunto-diario";
+import { StrumentiAi } from "@/components/cliente/strumenti-ai";
+import { ColonnaLaterale, coloreScadenza, type ImpegnoLaterale, type PraticaLaterale } from "@/components/cliente/colonna-laterale";
 
 const SCHEDE = [
   { id: "diario", label: "Diario" },
@@ -62,143 +61,181 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
   );
   const conteggi: Record<string, number | null> = { agenda: nAtt, diario: nNote, documenti: nDoc, pratiche: praticheAperte?.length ?? 0, whatsapp: nWa };
 
+  // dati per le pillole dell'intestazione e la colonna a destra
+  const [{ data: voci }, { data: appuntamenti }, { data: attivita }] = await Promise.all([
+    praticheAperte?.length
+      ? supabase.from("case_checklist").select("case_id, voce, fatto, ordine").in("case_id", praticheAperte.map((x) => x.id)).order("ordine")
+      : Promise.resolve({ data: [] as { case_id: string; voce: string; fatto: boolean }[] }),
+    supabase.from("appointments").select("id, inizio, titolo, tipo").eq("client_id", id).gte("inizio", istanteFa(0)).neq("stato", "annullato").order("inizio").limit(3),
+    supabase.from("tasks").select("id, titolo, scadenza").eq("client_id", id).eq("stato", "da_fare").order("scadenza", { nullsFirst: false }).limit(3),
+  ]);
+  const pratiche: PraticaLaterale[] = (praticheAperte ?? []).map((x) => ({
+    id: x.id,
+    tipo: x.tipo,
+    stato: x.stato,
+    voci: (voci ?? []).filter((v) => v.case_id === x.id),
+  }));
+  const compenso = (tuttePratiche ?? []).reduce((t, x) => t + Number(x.compenso ?? 0), 0);
+  const incassato = (pagati ?? []).reduce((t, x) => t + Number(x.importo), 0);
+  const impegni: ImpegnoLaterale[] = [
+    ...(appuntamenti ?? []).map((a) => ({ chiave: a.id, quando: `${data(a.inizio)} ${ora(a.inizio)}`, testo: a.titolo || a.tipo, tab: "agenda" as const })),
+    ...(attivita ?? []).map((t) => ({ chiave: t.id, quando: t.scadenza ? `entro ${data(t.scadenza)}` : "", testo: t.titolo, tab: "agenda" as const })),
+  ];
+  const gPermesso = giorniA(c.permesso_scadenza);
+  const gPassaporto = giorniA(c.passaporto_scadenza);
+  const riassunto = { testo: c.ai_riassunto, aggiornatoIl: c.ai_riassunto_at, noteAllora: c.ai_riassunto_note };
+  const dettagli = [c.cittadinanza, c.data_nascita ? `nato/a il ${data(c.data_nascita)}` : null].filter(Boolean).join(" · ");
+
   return (
-    <div className="mx-auto max-w-6xl">
-      {/* Intestazione */}
-      <div className="card mb-4 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="text-xs text-slate-400">
-              Cliente n. {c.codice}
-              {profilo.ruolo === "admin_rete" && ` · ${c.offices?.nome}`}
-            </div>
-            <h1 className="text-2xl font-semibold">
-              {c.cognome} {c.nome}
-            </h1>
-            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-600">
-              {c.cittadinanza && <span>{c.cittadinanza}</span>}
-              {c.data_nascita && <span>nato/a il {data(c.data_nascita)}</span>}
-              {c.telefono && (
-                <span className="inline-flex items-center gap-1">
-                  <Phone size={14} /> {formattaTelefono(c.telefono)}
-                </span>
-              )}
-              {c.email && (
-                <span className="inline-flex items-center gap-1">
-                  <Mail size={14} /> {c.email}
-                </span>
-              )}
-            </div>
-            {c.tags.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-1">
+    <div className="mx-auto grid max-w-[1920px] gap-5 min-[1600px]:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="min-w-0">
+        {/* Intestazione compatta */}
+        <div className="card mb-3 px-5 py-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs text-slate-400">
+                Cliente n. {c.codice}
+                {profilo.ruolo === "admin_rete" && ` · ${c.offices?.nome}`}
+                {dettagli && ` · ${dettagli}`}
+              </div>
+              <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-2xl font-semibold">
+                {c.cognome} {c.nome}
+                {c.telefono && (
+                  <span className="inline-flex items-center gap-1 text-sm font-normal text-slate-600">
+                    <Phone size={14} /> {formattaTelefono(c.telefono)}
+                  </span>
+                )}
+                {c.email && (
+                  <span className="inline-flex items-center gap-1 text-sm font-normal text-slate-600">
+                    <Mail size={14} /> {c.email}
+                  </span>
+                )}
                 {c.tags.map((t) => (
-                  <span key={t} className="badge bg-slate-100 text-slate-600">
+                  <span key={t} className="badge bg-slate-100 text-xs font-medium text-slate-600">
                     {t}
                   </span>
                 ))}
-              </div>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {c.telefono && (
-              <Link href={`/whatsapp/${c.telefono}`} className="btn-secondary">
-                <MessageCircle size={16} /> WhatsApp
+              </h1>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {c.telefono && (
+                <Link href={`/whatsapp/${c.telefono}`} className="btn-secondary px-3 py-1.5 text-sm">
+                  <MessageCircle size={15} /> WhatsApp
+                </Link>
+              )}
+              <PulsanteGeneraDocumento clientId={c.id} modelli={modelliDoc} pratiche={tuttePratiche ?? []} />
+              <Link href={`/clienti/${c.id}/modifica`} className="btn-secondary px-3 py-1.5 text-sm">
+                <Pencil size={15} /> Modifica
               </Link>
-            )}
-            <PulsanteGeneraDocumento clientId={c.id} modelli={modelliDoc} pratiche={tuttePratiche ?? []} />
-            <Link href={`/clienti/${c.id}/modifica`} className="btn-secondary">
-              <Pencil size={16} /> Modifica
-            </Link>
-            {profilo.ruolo !== "operatore" && <EliminaCliente clientId={c.id} />}
+              {profilo.ruolo !== "operatore" && <EliminaCliente clientId={c.id} />}
+            </div>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap gap-2 text-[13px]">
+            <Pillola colore={c.permesso_scadenza ? coloreScadenza(gPermesso) : "neutro"} href={`/clienti/${c.id}?tab=anagrafica`}>
+              Permesso{c.permesso_tipo ? ` (${c.permesso_tipo})` : ""}:{" "}
+              {c.permesso_scadenza ? (
+                <>
+                  <b>{gPermesso !== null && gPermesso < 0 ? "scaduto" : "scade"} {data(c.permesso_scadenza)}</b>
+                  {gPermesso !== null && gPermesso >= 0 && gPermesso <= 180 && ` (tra ${gPermesso} gg)`}
+                </>
+              ) : (
+                "—"
+              )}
+            </Pillola>
+            <Pillola colore={c.passaporto_scadenza ? coloreScadenza(gPassaporto) : "neutro"} href={`/clienti/${c.id}?tab=anagrafica`}>
+              Passaporto: {c.passaporto_scadenza ? <b>{gPassaporto !== null && gPassaporto < 0 ? "scaduto" : "valido fino al"} {data(c.passaporto_scadenza)}</b> : "—"}
+            </Pillola>
+            {/* sui monitor grandi pratiche e pagamenti sono nella colonna a destra */}
+            <Pillola colore="neutro" href={`/clienti/${c.id}?tab=pratiche`} soloStretto>
+              {pratiche.length ? (
+                pratiche.map((x, n) => (
+                  <span key={x.id}>
+                    {n > 0 && " · "}
+                    <b>{x.tipo}</b> ({STATI_PRATICA[x.stato]}
+                    {x.voci.length > 0 && `, documenti ${x.voci.filter((v) => v.fatto).length}/${x.voci.length}`})
+                  </span>
+                ))
+              ) : (
+                "Nessuna pratica in corso"
+              )}
+            </Pillola>
+            <Pillola colore={daIncassare > 0 ? "rosso" : "neutro"} href={`/clienti/${c.id}?tab=pagamenti`} soloStretto>
+              {daIncassare > 0 ? (
+                <>
+                  Da incassare: <b>{euro(daIncassare)}</b>
+                  {compenso > 0 && ` su ${euro(compenso)}`}
+                </>
+              ) : (pagati ?? []).length ? (
+                "Pagamenti in regola"
+              ) : (
+                "Nessun pagamento"
+              )}
+            </Pillola>
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <Info label="Permesso di soggiorno">
-            {c.permesso_tipo ?? "—"}
-            {c.permesso_scadenza && (
-              <span className="ml-2">
-                scad. {data(c.permesso_scadenza)} <BadgeScadenza giorni={giorniA(c.permesso_scadenza)} />
-              </span>
-            )}
-          </Info>
-          <Info label="Passaporto">
-            {c.passaporto_numero ?? "—"}
-            {c.passaporto_scadenza && (
-              <span className="ml-2">
-                scad. {data(c.passaporto_scadenza)} <BadgeScadenza giorni={giorniA(c.passaporto_scadenza)} />
-              </span>
-            )}
-          </Info>
-          <Info label="Pratiche in corso">
-            {praticheAperte?.length ? praticheAperte.map((p) => `${p.tipo} (${STATI_PRATICA[p.stato]})`).join(", ") : "Nessuna"}
-          </Info>
-          <Info label="Pagamenti">
-            <Link href={`/clienti/${c.id}?tab=pagamenti`} className={daIncassare > 0 ? "font-medium text-red-600 hover:underline" : "text-slate-600 hover:underline"}>
-              {daIncassare > 0 ? `Da incassare ${euro(daIncassare)}` : (pagati ?? []).length ? "In regola" : "—"}
-            </Link>
-          </Info>
+        {/* Schede + strumenti AI */}
+        <div className="mb-3 flex items-end justify-between gap-2 border-b border-slate-200">
+          <div className="flex min-w-0 gap-1 overflow-x-auto">
+            {SCHEDE.map((s) => (
+              <Link
+                key={s.id}
+                href={`/clienti/${c.id}?tab=${s.id}`}
+                className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap ${
+                  scheda === s.id ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-700"
+                }`}
+              >
+                {s.label}
+                {!!conteggi[s.id] && (
+                  <span className={`ml-1.5 badge ${s.id === "whatsapp" ? "bg-red-500 text-white" : "bg-slate-100 text-slate-600"}`}>{conteggi[s.id]}</span>
+                )}
+              </Link>
+            ))}
+          </div>
+          <StrumentiAi clientId={c.id} aiAttiva={aiDisponibile()} riassunto={riassunto} noteTotali={nNote ?? 0} />
         </div>
+
+        {scheda === "diario" && <SchedaDiario clientId={c.id} puoEliminare={profilo.ruolo !== "operatore"} />}
+        {scheda === "documenti" && <SchedaDocumenti clientId={c.id} officeId={c.office_id} />}
+        {scheda === "agenda" && <SchedaAgenda cliente={{ id: c.id, nome: c.nome, cognome: c.cognome }} />}
+        {scheda === "pratiche" && <SchedaPratiche clientId={c.id} officeId={c.office_id} />}
+        {scheda === "pagamenti" && <SchedaPagamenti clientId={c.id} puoAnnullare={profilo.ruolo !== "operatore"} />}
+        {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
+        {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
       </div>
 
-      <PannelloAi clientId={c.id} attiva={aiDisponibile()} />
-
-      {/* Schede */}
-      <div className="mb-4 flex gap-1 overflow-x-auto border-b border-slate-200">
-        {SCHEDE.map((s) => (
-          <Link
-            key={s.id}
-            href={`/clienti/${c.id}?tab=${s.id}`}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium whitespace-nowrap ${
-              scheda === s.id ? "border-brand-600 text-brand-700" : "border-transparent text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            {s.label}
-            {!!conteggi[s.id] && (
-              <span className={`ml-1.5 badge ${s.id === "whatsapp" ? "bg-red-500 text-white" : "bg-slate-100 text-slate-600"}`}>{conteggi[s.id]}</span>
-            )}
-          </Link>
-        ))}
-      </div>
-
-      {scheda === "diario" && (
-        <SchedaDiario
-          clientId={c.id}
-          puoEliminare={profilo.ruolo !== "operatore"}
-          riassunto={{ testo: c.ai_riassunto, aggiornatoIl: c.ai_riassunto_at, noteAllora: c.ai_riassunto_note }}
-          noteTotali={nNote ?? 0}
-        />
-      )}
-      {scheda === "documenti" && <SchedaDocumenti clientId={c.id} officeId={c.office_id} />}
-      {scheda === "agenda" && <SchedaAgenda cliente={{ id: c.id, nome: c.nome, cognome: c.cognome }} />}
-      {scheda === "pratiche" && <SchedaPratiche clientId={c.id} officeId={c.office_id} />}
-      {scheda === "pagamenti" && <SchedaPagamenti clientId={c.id} puoAnnullare={profilo.ruolo !== "operatore"} />}
-      {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
-      {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
+      <ColonnaLaterale
+        clientId={c.id}
+        permesso={{ tipo: c.permesso_tipo, scadenza: c.permesso_scadenza, giorni: gPermesso }}
+        passaporto={{ scadenza: c.passaporto_scadenza, giorni: gPassaporto }}
+        pratiche={pratiche}
+        pagamenti={{ compenso, incassato, daIncassare }}
+        impegni={impegni}
+        riassunto={riassunto}
+        noteTotali={nNote ?? 0}
+        aiAttiva={aiDisponibile()}
+      />
     </div>
   );
 }
 
-function Info({ label, children }: { label: string; children: React.ReactNode }) {
+const COLORI_PILLOLA = {
+  rosso: "border-red-200 bg-red-50 text-red-800",
+  giallo: "border-amber-200 bg-amber-50 text-amber-800",
+  verde: "border-green-200 bg-green-50 text-green-800",
+  neutro: "border-slate-200 bg-slate-50 text-slate-700",
+} as const;
+
+function Pillola({ colore, href, soloStretto, children }: { colore: keyof typeof COLORI_PILLOLA; href: string; soloStretto?: boolean; children: React.ReactNode }) {
   return (
-    <div>
-      <div className="label">{label}</div>
-      <div>{children}</div>
-    </div>
+    <Link href={href} className={`rounded-lg border px-2.5 py-1 hover:brightness-95 ${COLORI_PILLOLA[colore]} ${soloStretto ? "min-[1600px]:hidden" : ""}`}>
+      {children}
+    </Link>
   );
 }
 
-async function SchedaDiario({
-  clientId,
-  puoEliminare,
-  riassunto,
-  noteTotali,
-}: {
-  clientId: string;
-  puoEliminare: boolean;
-  riassunto: { testo: string | null; aggiornatoIl: string | null; noteAllora: number | null };
-  noteTotali: number;
-}) {
+async function SchedaDiario({ clientId, puoEliminare }: { clientId: string; puoEliminare: boolean }) {
   const supabase = await createClient();
   const { data: note } = await supabase
     .from("client_notes")
@@ -208,15 +245,12 @@ async function SchedaDiario({
     .order("data_visita", { ascending: false })
     .order("numero", { ascending: false });
   return (
-    <>
-      <RiassuntoDiario clientId={clientId} {...riassunto} noteTotali={noteTotali} aiAttiva={aiDisponibile()} />
-      <Diario
+    <Diario
       clientId={clientId}
       puoEliminare={puoEliminare}
       aiAttiva={aiDisponibile()}
       note={(note ?? []).map((n) => ({ ...n, autore: n.profiles?.nome_completo ?? null }))}
-      />
-    </>
+    />
   );
 }
 

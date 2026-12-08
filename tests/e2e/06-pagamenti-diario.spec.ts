@@ -65,18 +65,34 @@ test("diario: riassunto salvato e avviso di note nuove", async ({ page }) => {
   await accedi(page);
   await page.goto(`/clienti/${clientId}`);
   await page.fill("textarea[name=testo]", "Prima visita: consegnati i documenti per il ricongiungimento.");
-  await page.click("button:has-text('Aggiungi al diario')");
+  await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
   await expect(page.getByText("Prima visita: consegnati i documenti")).toBeVisible();
   await page.getByRole("button", { name: "Ignora" }).click();
 
+  // sul portatile il riassunto si apre dal pulsante accanto alle schede
+  const pulsanteRiassunto = page.getByRole("button", { name: "Riassunto", exact: true });
+  await pulsanteRiassunto.click();
   await page.getByRole("button", { name: "Crea riassunto" }).click();
-  await expect(page.getByText("Riepilogo di prova.")).toBeVisible();
+  await expect(page.getByText("Riepilogo di prova.").filter({ visible: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText("Riepilogo di prova.")).toBeVisible(); // salvato, non rigenerato
+  await pulsanteRiassunto.click();
+  await expect(page.getByText("Riepilogo di prova.").filter({ visible: true })).toBeVisible(); // salvato, non rigenerato
+  await pulsanteRiassunto.click(); // si richiude
 
   await page.fill("textarea[name=testo]", "Seconda visita.");
-  await page.click("button:has-text('Aggiungi al diario')");
-  await expect(page.getByText("1 nota nuova da includere")).toBeVisible();
+  await page.getByRole("button", { name: "Aggiungi", exact: true }).click();
+  await expect(page.getByText("Seconda visita.")).toBeVisible();
+  await pulsanteRiassunto.click();
+  await expect(page.getByText("1 nota nuova da includere").filter({ visible: true })).toBeVisible();
   await page.getByRole("button", { name: "Aggiorna riassunto" }).click();
-  await expect(page.getByText("1 nota nuova da includere")).toBeHidden();
+  await expect(page.getByText("1 nota nuova da includere").filter({ visible: true })).toBeHidden();
+
+  // sul monitor grande: colonna a destra con riassunto, pagamenti e pratiche sempre visibili
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.reload();
+  const colonna = page.getByRole("complementary", { name: "Riepilogo del cliente" });
+  await expect(colonna.getByText("Riepilogo di prova.")).toBeVisible();
+  await expect(colonna.getByRole("heading", { name: /Pagamenti/ })).toBeVisible();
+  await expect(colonna.getByRole("heading", { name: /Prossimi impegni/ })).toBeVisible();
+  await expect(pulsanteRiassunto).toBeHidden(); // il riassunto è già nella colonna
 });

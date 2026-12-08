@@ -50,13 +50,13 @@ test("cliente e pratica nel cestino: spariscono, si ripristinano, dopo 30 giorni
   await page.goto(`/clienti/${id}?tab=pratiche`);
   page.once("dialog", (d) => d.accept());
   await page.getByTitle("Elimina pratica").click();
-  await expect(page.getByText("Ricongiungimento familiare", { exact: true })).toBeHidden();
+  await expect(page.locator("span.font-medium", { hasText: /^Ricongiungimento familiare$/ }).filter({ visible: true })).toBeHidden();
   await page.goto("/cestino");
   const rigaPratica = page.locator("div.flex", { hasText: "Ricongiungimento familiare" }).last();
   await rigaPratica.getByRole("button", { name: "Ripristina" }).click();
-  await expect(page.getByText("Ricongiungimento familiare", { exact: true })).toBeHidden();
+  await expect(page.locator("span.font-medium", { hasText: /^Ricongiungimento familiare$/ }).filter({ visible: true })).toBeHidden();
   await page.goto(`/clienti/${id}?tab=pratiche`);
-  await expect(page.getByText("Ricongiungimento familiare", { exact: true })).toBeVisible();
+  await expect(page.locator("span.font-medium", { hasText: /^Ricongiungimento familiare$/ }).filter({ visible: true })).toBeVisible();
 
   // cliente
   await page.goto(`/clienti/${id}`);
