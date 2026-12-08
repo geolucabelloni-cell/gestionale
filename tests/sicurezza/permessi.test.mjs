@@ -255,3 +255,25 @@ describe("8. spazio di backup", () => {
     test(`${chi}: non scrive nello spazio di backup`, async () => assert.ok(conErrore(await c().storage.from("backup").upload(`dati/finto.zip`, new Blob(["x"])))));
   }
 });
+
+describe("9. pipeline dei contatti", () => {
+  before(async () => {
+    d.opp = (await admin.from("opportunita").insert({ office_id: d.milano, nominativo: "Contatto riservato", telefono: "390001112233" }).select("id").single()).data.id;
+  });
+  test("anonimo non legge la pipeline", async () => assert.ok(bloccato(await nuovo().from("opportunita").select("*"))));
+  test("l'altra sede non legge le schede di Milano", async () => assert.ok(bloccato(await d.tor.c.from("opportunita").select("id").eq("id", d.opp))));
+  test("l'altra sede non le sposta", async () => assert.ok(bloccato(await d.tor.c.from("opportunita").update({ fase: "perso", motivo_perso: "x" }).eq("id", d.opp).select())));
+  test("l'altra sede non le crea a nome di Milano", async () => assert.ok(conErrore(await d.tor.c.from("opportunita").insert({ office_id: d.milano, nominativo: "x" }))));
+  test("l'altra sede non legge lo storico", async () => assert.ok(bloccato(await d.tor.c.from("opportunita_storico").select("*").eq("opportunita_id", d.opp))));
+  test("nessuno riscrive lo storico dei passaggi", async () => {
+    assert.ok(conErrore(await d.op2.c.from("opportunita_storico").insert({ opportunita_id: d.opp, office_id: d.milano, a: "pratica_aperta" })));
+    await d.op2.c.from("opportunita_storico").delete().eq("opportunita_id", d.opp);
+    assert.equal((await admin.from("opportunita_storico").select("id").eq("opportunita_id", d.opp)).data.length, 1);
+  });
+  test("l'operatore della sede la vede e la sposta", async () => {
+    assert.ok(!bloccato(await d.op2.c.from("opportunita").update({ fase: "da_richiamare", prossimo_contatto: "2030-01-01" }).eq("id", d.opp).select()));
+    const st = (await d.op2.c.from("opportunita_storico").select("da, a, automatico, user_id").eq("opportunita_id", d.opp).order("id")).data;
+    assert.deepEqual(st.map((x) => [x.da, x.a, x.automatico]), [[null, "nuovo", false], ["nuovo", "da_richiamare", false]]);
+    assert.equal(st[1].user_id, d.op2.id);
+  });
+});

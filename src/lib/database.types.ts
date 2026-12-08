@@ -415,6 +415,56 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"opportunita": {
+                  Row: {
+                    "id": string,"office_id": string,"client_id": string | null,"nominativo": string | null,"telefono": string | null,"servizio": string | null,"canale": string | null,"fase": Database["public"]['Enums']["fase_pipeline"],"fase_dal": string,"prossimo_contatto": string | null,"assegnato_a": string | null,"valore": number | null,"motivo_perso": string | null,"appointment_id": string | null,"case_id": string | null,"note": string | null,"origine": string,"chiusa_at": string | null,"created_by": string | null,"created_at": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: string,"office_id"?: string,"client_id"?: string | null,"nominativo"?: string | null,"telefono"?: string | null,"servizio"?: string | null,"canale"?: string | null,"fase"?: Database["public"]['Enums']["fase_pipeline"],"fase_dal"?: string,"prossimo_contatto"?: string | null,"assegnato_a"?: string | null,"valore"?: number | null,"motivo_perso"?: string | null,"appointment_id"?: string | null,"case_id"?: string | null,"note"?: string | null,"origine"?: string,"chiusa_at"?: string | null,"created_by"?: string | null,"created_at"?: string,"updated_at"?: string
+                  }
+                  Update: {
+                    "id"?: string,"office_id"?: string,"client_id"?: string | null,"nominativo"?: string | null,"telefono"?: string | null,"servizio"?: string | null,"canale"?: string | null,"fase"?: Database["public"]['Enums']["fase_pipeline"],"fase_dal"?: string,"prossimo_contatto"?: string | null,"assegnato_a"?: string | null,"valore"?: number | null,"motivo_perso"?: string | null,"appointment_id"?: string | null,"case_id"?: string | null,"note"?: string | null,"origine"?: string,"chiusa_at"?: string | null,"created_by"?: string | null,"created_at"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "opportunita_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_assegnato_a_fkey"
+      columns: ["assegnato_a"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_office_id_fkey"
+      columns: ["office_id"]
+isOneToOne: false
+      referencedRelation: "offices"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"opportunita_storico": {
+                  Row: {
+                    "id": number,"opportunita_id": string,"office_id": string,"da": Database["public"]['Enums']["fase_pipeline"] | null,"a": Database["public"]['Enums']["fase_pipeline"],"automatico": boolean,"user_id": string | null,"created_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "id"?: number,"opportunita_id"?: string,"office_id"?: string,"da"?: Database["public"]['Enums']["fase_pipeline"] | null,"a"?: Database["public"]['Enums']["fase_pipeline"],"automatico"?: boolean,"user_id"?: string | null,"created_at"?: string
+                  }
+                  Update: {
+                    "id"?: number,"opportunita_id"?: string,"office_id"?: string,"da"?: Database["public"]['Enums']["fase_pipeline"] | null,"a"?: Database["public"]['Enums']["fase_pipeline"],"automatico"?: boolean,"user_id"?: string | null,"created_at"?: string
+                  }
+                  Relationships: []
                 },"payments": {
                   Row: {
                     "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
@@ -731,7 +781,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "direzione_msg": "in"|"out","metodo_pagamento": "contanti"|"pos"|"bonifico"|"assegno"|"altro","origine_nota": "manuale"|"whatsapp"|"ai"|"sistema","priorita": "bassa"|"normale"|"alta","ruolo_utente": "admin_rete"|"titolare"|"operatore","stato_appuntamento": "programmato"|"confermato"|"completato"|"annullato"|"non_presentato","stato_attivita": "da_fare"|"fatto","stato_pratica": "aperta"|"in_attesa_documenti"|"presentata"|"in_lavorazione"|"conclusa_positiva"|"conclusa_negativa"|"archiviata"
+            "direzione_msg": "in"|"out","fase_pipeline": "nuovo"|"da_richiamare"|"consulenza_fissata"|"consulenza_fatta"|"pratica_aperta"|"perso","metodo_pagamento": "contanti"|"pos"|"bonifico"|"assegno"|"altro","origine_nota": "manuale"|"whatsapp"|"ai"|"sistema","priorita": "bassa"|"normale"|"alta","ruolo_utente": "admin_rete"|"titolare"|"operatore","stato_appuntamento": "programmato"|"confermato"|"completato"|"annullato"|"non_presentato","stato_attivita": "da_fare"|"fatto","stato_pratica": "aperta"|"in_attesa_documenti"|"presentata"|"in_lavorazione"|"conclusa_positiva"|"conclusa_negativa"|"archiviata"
           }
           CompositeTypes: {
             [_ in never]: never

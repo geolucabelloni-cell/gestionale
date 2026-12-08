@@ -107,3 +107,8 @@ export function oreTrascorse(iso: string) {
 export function istanteFa(giorni: number) {
   return new Date(Date.now() - giorni * 86400000).toISOString();
 }
+
+/** Giorni interi trascorsi da un timestamp ISO. */
+export function giorniDa(iso: string) {
+  return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+}

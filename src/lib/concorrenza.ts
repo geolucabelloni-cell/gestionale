@@ -14,7 +14,7 @@ import type { Database } from "@/lib/database.types";
  *    (a meno che l'utente scelga «Salva comunque i miei valori», campo "sovrascrivi").
  */
 
-type Tabella = "clients" | "cases" | "appointments";
+type Tabella = "clients" | "cases" | "appointments" | "opportunita";
 type Riga = Record<string, unknown>;
 
 export type EsitoVersione = { errore?: string; conflitto?: boolean; unito?: boolean };
