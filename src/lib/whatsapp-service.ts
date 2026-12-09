@@ -1,6 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiDisponibile, generaRispostaWhatsapp, AiRifiuto } from "@/lib/ai/claude";
+import { soloConferma } from "@/lib/whatsapp-conferme";
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { analizzaDocumento, BUCKET, estensione, nomeFileSicuro, percorsoStorage } from "@/lib/documenti";
 import { inviaTesto, scaricaMedia, testoDelMessaggio, type WaMessaggio, type WaStato } from "@/lib/whatsapp";
@@ -10,6 +11,7 @@ import { inviaTestoCallbell } from "@/lib/callbell";
 const ATTESA_RAGGRUPPAMENTO_MS = Number(process.env.WHATSAPP_ATTESA_MS ?? 8000);
 /** Non reinviare il messaggio di cortesia se lo studio ha già scritto di recente. */
 const ORE_SILENZIO_CORTESIA = 6;
+const MAX_AUTOMATICHE_ORA = 3;
 
 export type Sede = {
   id: string;
@@ -208,6 +210,11 @@ async function rispondiConAi(sede: Sede, messageId: string) {
   };
 
   if (!sede.ai_risposta_automatica) return daGestire("Risposta automatica disattivata per la sede");
+  // conferme e ringraziamenti ("ok", "grazie", "merci", 👍): non serve rispondere, né in automatico né con un operatore
+  if (rec.tipo === "text" && soloConferma(rec.testo)) {
+    await db.from("whatsapp_messages").update({ ai_categoria: "saluto_ringraziamento", ai_motivo: "Conferma del cliente: nessuna risposta necessaria" }).eq("id", rec.id);
+    return;
+  }
   if (!aiDisponibile()) return daGestire("AI non configurata");
   if (rec.tipo === "audio") return daGestire("Messaggio vocale: da ascoltare");
   if (!canaleConfigurato(sede)) return daGestire("Canale WhatsApp della sede non configurato");
@@ -240,6 +247,25 @@ async function rispondiConAi(sede: Sede, messageId: string) {
   } catch (e) {
     console.error("[whatsapp] errore AI", e);
     return daGestire(e instanceof AiRifiuto ? "L'AI non ha potuto rispondere a questo messaggio" : "Errore AI: rispondere manualmente");
+  }
+
+  // l'AI ha capito che il messaggio non chiede nulla: nessun messaggio al cliente
+  if (ris.categoria === "saluto_ringraziamento" && !ris.risposta.trim()) {
+    await db.from("whatsapp_messages").update({ ai_categoria: ris.categoria, ai_motivo: ris.motivo || "Nessuna risposta necessaria" }).eq("id", rec.id);
+    return;
+  }
+
+  // freno: al massimo MAX_AUTOMATICHE_ORA messaggi automatici all'ora nella stessa conversazione
+  const { count: automaticheRecenti } = await db
+    .from("whatsapp_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("office_id", sede.id)
+    .eq("telefono", rec.telefono)
+    .eq("direzione", "out")
+    .eq("ai_gestito", true)
+    .gte("created_at", new Date(Date.now() - 3600_000).toISOString());
+  if ((automaticheRecenti ?? 0) >= MAX_AUTOMATICHE_ORA) {
+    return daGestire("Troppi messaggi automatici in poco tempo: risponde un operatore", ris.risposta, ris.categoria);
   }
 
   if (ris.rispondi_automaticamente && ris.risposta.trim()) {

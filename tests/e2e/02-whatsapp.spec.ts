@@ -26,6 +26,21 @@ test("domanda semplice: risposta automatica dell'AI", async ({ baseURL }) => {
   expect((await registroServizi()).some((r) => r.url.endsWith("/messages") && (r.corpo.to as string) === "393400000001")).toBe(true);
 });
 
+test("conferme e ringraziamenti: nessuna risposta al cliente", async ({ baseURL }) => {
+  const inviatiPrima = (await registroServizi()).filter((r) => r.url.endsWith("/messages") && r.corpo.to === "393400000001").length;
+  const aiPrima = (await registroServizi()).filter((r) => r.url.startsWith("/v1/messages")).length;
+  for (const t of ["Grazie!", "👍"]) expect((await webhookMeta(baseURL!, "393400000001", "Fatou", { type: "text", text: { body: t } })).status).toBe(200);
+  const ricevuto = await attendi(async () => {
+    const { data } = await db.from("whatsapp_messages").select("ai_categoria").eq("telefono", "393400000001").eq("direzione", "in").eq("testo", "👍").maybeSingle();
+    return data?.ai_categoria ? data : null;
+  }, "conferma registrata");
+  expect(ricevuto.ai_categoria).toBe("saluto_ringraziamento");
+  await new Promise((r) => setTimeout(r, 1500));
+  const registro = await registroServizi();
+  expect(registro.filter((r) => r.url.endsWith("/messages") && r.corpo.to === "393400000001").length).toBe(inviatiPrima); // nessun messaggio inviato
+  expect(registro.filter((r) => r.url.startsWith("/v1/messages")).length).toBe(aiPrima); // l'AI non viene nemmeno chiamata
+});
+
 test("più messaggi di fila: una sola risposta", async ({ baseURL }) => {
   const prima = (await registroServizi()).filter((r) => r.url.startsWith("/v1/messages")).length;
   for (const t of ["Ciao", "una domanda", "quali sono gli orari?"]) await webhookMeta(baseURL!, "393400000002", "Raffica", { type: "text", text: { body: t } });
