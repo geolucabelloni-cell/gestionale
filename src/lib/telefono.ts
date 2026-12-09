@@ -11,5 +11,10 @@ export function normalizzaTelefono(input: string | null | undefined, prefissoDef
 
 export function formattaTelefono(n: string | null | undefined) {
   if (!n) return "";
+  // numeri italiani: +39 331 141 9804 (cellulari) o +39 02 1234 5678 (fissi)
+  const it = n.match(/^39(3\d{2})(\d{3})(\d{3,4})$/);
+  if (it) return `+39 ${it[1]} ${it[2]} ${it[3]}`;
+  const fisso = n.match(/^39(0\d{1,3})(\d{3,4})(\d{3,4})$/);
+  if (fisso) return `+39 ${fisso[1]} ${fisso[2]} ${fisso[3]}`;
   return "+" + n;
 }

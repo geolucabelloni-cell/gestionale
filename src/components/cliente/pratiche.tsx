@@ -10,6 +10,7 @@ import { BadgeScadenza } from "@/components/badge-scadenza";
 import type { Database } from "@/lib/database.types";
 import { ChecklistPratica, type DocumentoBreve, type VoceChecklist } from "./checklist-pratica";
 import { PulsanteGeneraDocumento, type ModelloBreve } from "./genera-documento";
+import { IncassiSenzaPratica, PagamentiPratica, TotaliPagamenti, type Incasso } from "./pagamenti";
 
 type Pratica = Database["public"]["Tables"]["cases"]["Row"];
 
@@ -29,13 +30,20 @@ export function Pratiche({
   checklist,
   documenti,
   modelli,
+  incassi,
+  puoAnnullare,
+  oggi,
 }: {
   clientId: string;
   pratiche: Pratica[];
   checklist: Record<string, VoceChecklist[]>;
   documenti: DocumentoBreve[];
   modelli: ModelloBreve[];
+  incassi: Incasso[];
+  puoAnnullare: boolean;
+  oggi: string;
 }) {
+  const perPagamenti = pratiche.map((p) => ({ id: p.id, tipo: p.tipo, stato: p.stato, compenso: p.compenso === null ? null : Number(p.compenso) }));
   const promemoria = modelli.find((m) => m.nome.toLowerCase().startsWith("promemoria documenti"));
   const listaPratiche = pratiche.map((p) => ({ id: p.id, tipo: p.tipo }));
   const [modifica, setModifica] = useState<Pratica | "nuova" | null>(null);
@@ -43,7 +51,10 @@ export function Pratiche({
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <div className="mr-auto">
+          <TotaliPagamenti pratiche={perPagamenti} incassi={incassi} />
+        </div>
         <button className="btn-primary" onClick={() => setModifica("nuova")}>
           <Plus size={16} /> Nuova pratica
         </button>
@@ -83,8 +94,10 @@ export function Pratiche({
             </button>
           </div>
           <ChecklistPratica caseId={p.id} clientId={clientId} voci={checklist[p.id] ?? []} documenti={documenti} />
+          <PagamentiPratica clientId={clientId} pratica={perPagamenti.find((x) => x.id === p.id)!} pratiche={perPagamenti} incassi={incassi} puoAnnullare={puoAnnullare} oggi={oggi} />
         </div>
       ))}
+      <IncassiSenzaPratica clientId={clientId} pratiche={perPagamenti} incassi={incassi} puoAnnullare={puoAnnullare} oggi={oggi} />
     </div>
   );
 }

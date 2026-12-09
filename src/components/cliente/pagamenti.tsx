@@ -22,81 +22,90 @@ export type Incasso = {
   operatore: string | null;
 };
 
-export function Pagamenti({ clientId, pratiche, incassi, puoAnnullare, oggi }: { clientId: string; pratiche: PraticaPagamenti[]; incassi: Incasso[]; puoAnnullare: boolean; oggi: string }) {
-  const [form, setForm] = useState<{ case_id: string; importo: string } | null>(null);
+/** Riepilogo di tutte le pratiche del cliente (in cima alla scheda «Pratiche»). */
+export function TotaliPagamenti({ pratiche, incassi }: { pratiche: PraticaPagamenti[]; incassi: Incasso[] }) {
   const validi = incassi.filter((i) => !i.annullato);
-  const incassatoPer = (caseId: string | null) => validi.filter((i) => i.case_id === caseId).reduce((s, i) => s + i.importo, 0);
   const concordato = pratiche.reduce((s, p) => s + (p.compenso ?? 0), 0);
   const incassato = validi.reduce((s, i) => s + i.importo, 0);
-  const daIncassare = pratiche.reduce((s, p) => s + Math.max(0, (p.compenso ?? 0) - incassatoPer(p.id)), 0);
-  const nomePratica = new Map(pratiche.map((p) => [p.id, p.tipo]));
-  const senzaPratica = incassatoPer(null);
-
+  const daIncassare = pratiche.reduce(
+    (s, p) => s + Math.max(0, (p.compenso ?? 0) - validi.filter((i) => i.case_id === p.id).reduce((t, i) => t + i.importo, 0)),
+    0,
+  );
+  if (!concordato && !incassato) return null;
   return (
-    <div className="space-y-5">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Totale etichetta="Compensi concordati" valore={concordato} />
-        <Totale etichetta="Incassato" valore={incassato} colore="text-green-700" />
-        <Totale etichetta="Da incassare" valore={daIncassare} colore={daIncassare > 0 ? "text-red-600" : "text-slate-800"} />
-      </div>
-
-      <section className="card divide-y divide-slate-100">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <h2 className="font-semibold">Compenso per pratica</h2>
-          <button className="btn-primary" onClick={() => setForm({ case_id: "", importo: "" })}>
-            <Plus size={16} /> Registra incasso
-          </button>
-        </div>
-        {pratiche.length === 0 && <p className="px-4 py-4 text-sm text-slate-500">Nessuna pratica: crea una pratica per indicare il compenso concordato.</p>}
-        {pratiche.map((p) => (
-          <RigaPratica key={p.id} p={p} incassato={incassatoPer(p.id)} clientId={clientId} onIncassa={(importo) => setForm({ case_id: p.id, importo })} />
-        ))}
-        {senzaPratica > 0 && (
-          <div className="flex items-center justify-between px-4 py-3 text-sm">
-            <span className="text-slate-600">Incassi non legati a una pratica</span>
-            <span className="font-medium">{euro(senzaPratica)}</span>
-          </div>
-        )}
-      </section>
-
-      {form && <FormIncasso key={`${form.case_id}-${form.importo}`} clientId={clientId} pratiche={pratiche} iniziale={form} oggi={oggi} onChiudi={() => setForm(null)} />}
-
-      <section className="card">
-        <h2 className="border-b border-slate-100 px-4 py-3 font-semibold">Incassi</h2>
-        {incassi.length === 0 ? (
-          <p className="px-4 py-6 text-center text-sm text-slate-500">Nessun incasso registrato.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-xs text-slate-500 uppercase">
-                <tr>
-                  <th className="px-4 py-2">Data</th>
-                  <th className="px-4 py-2 text-right">Importo</th>
-                  <th className="px-4 py-2">Modalità</th>
-                  <th className="px-4 py-2">Per</th>
-                  <th className="px-4 py-2">Ricevuta</th>
-                  <th className="px-4 py-2"></th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {incassi.map((i) => (
-                  <RigaIncasso key={i.id} i={i} pratica={i.case_id ? (nomePratica.get(i.case_id) ?? "—") : "—"} puoAnnullare={puoAnnullare} clientId={clientId} />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-      <p className="text-xs text-slate-500">Le ricevute sono documenti interni non validi ai fini fiscali. Gli incassi non si cancellano: il titolare può annullarli indicando il motivo.</p>
+    <div className="card flex flex-wrap gap-x-6 gap-y-1 px-4 py-2.5 text-sm">
+      <span>
+        Compensi concordati: <b>{euro(concordato)}</b>
+      </span>
+      <span>
+        Incassato: <b className="text-green-700">{euro(incassato)}</b>
+      </span>
+      <span>
+        Da incassare: <b className={daIncassare > 0 ? "text-red-600" : ""}>{euro(daIncassare)}</b>
+      </span>
     </div>
   );
 }
 
-function Totale({ etichetta, valore, colore = "text-slate-800" }: { etichetta: string; valore: number; colore?: string }) {
+/** Pagamenti di una pratica, dentro la sua scheda: compenso, avanzamento, incassi e ricevute. */
+export function PagamentiPratica({
+  clientId,
+  pratica,
+  pratiche,
+  incassi,
+  puoAnnullare,
+  oggi,
+}: {
+  clientId: string;
+  pratica: PraticaPagamenti;
+  pratiche: PraticaPagamenti[];
+  incassi: Incasso[];
+  puoAnnullare: boolean;
+  oggi: string;
+}) {
+  const [form, setForm] = useState<string | null>(null);
+  const propri = incassi.filter((i) => i.case_id === pratica.id);
+  const incassato = propri.filter((i) => !i.annullato).reduce((s, i) => s + i.importo, 0);
   return (
-    <div className="card p-4">
-      <div className="label">{etichetta}</div>
-      <div className={`text-2xl font-semibold ${colore}`}>{euro(valore)}</div>
+    <div className="mt-3 border-t border-slate-100 pt-3">
+      <RigaPratica p={pratica} incassato={incassato} clientId={clientId} onIncassa={(importo) => setForm(importo)} />
+      {form !== null && (
+        <FormIncasso key={form} clientId={clientId} pratiche={pratiche} iniziale={{ case_id: pratica.id, importo: form }} oggi={oggi} onChiudi={() => setForm(null)} />
+      )}
+      {propri.length > 0 && <TabellaIncassi incassi={propri} clientId={clientId} puoAnnullare={puoAnnullare} />}
+    </div>
+  );
+}
+
+/** Incassi non collegati a nessuna pratica (es. importati da TeamSystem senza pratica). */
+export function IncassiSenzaPratica({ clientId, pratiche, incassi, puoAnnullare, oggi }: { clientId: string; pratiche: PraticaPagamenti[]; incassi: Incasso[]; puoAnnullare: boolean; oggi: string }) {
+  const [aperto, setAperto] = useState(false);
+  const senza = incassi.filter((i) => !i.case_id);
+  if (!senza.length && pratiche.length > 0) return null;
+  return (
+    <section className="card space-y-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-semibold">Incassi senza pratica</h3>
+        <button className="btn-secondary py-1 text-sm" onClick={() => setAperto(true)}>
+          <Plus size={15} /> Registra incasso
+        </button>
+      </div>
+      {aperto && <FormIncasso clientId={clientId} pratiche={pratiche} iniziale={{ case_id: "", importo: "" }} oggi={oggi} onChiudi={() => setAperto(false)} />}
+      {senza.length > 0 ? <TabellaIncassi incassi={senza} clientId={clientId} puoAnnullare={puoAnnullare} /> : <p className="text-sm text-slate-500">Nessun incasso.</p>}
+    </section>
+  );
+}
+
+function TabellaIncassi({ incassi, clientId, puoAnnullare }: { incassi: Incasso[]; clientId: string; puoAnnullare: boolean }) {
+  return (
+    <div className="mt-2 overflow-x-auto rounded-lg border border-slate-100">
+      <table className="w-full text-sm">
+        <tbody className="divide-y divide-slate-100">
+          {incassi.map((i) => (
+            <RigaIncasso key={i.id} i={i} puoAnnullare={puoAnnullare} clientId={clientId} />
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -111,9 +120,10 @@ function RigaPratica({ p, incassato, clientId, onIncassa }: { p: PraticaPagament
   const modificato = valore !== (p.compenso != null ? String(p.compenso).replace(".", ",") : "");
 
   return (
-    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+    <div className="flex flex-wrap items-center gap-3">
       <div className="min-w-48 flex-1">
-        <div className="font-medium">{p.tipo}</div>
+        <div className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Pagamenti</div>
+        {compenso === 0 && <div className="text-xs text-slate-500">Indica il compenso concordato</div>}
         {compenso > 0 && (
           <div className="mt-1 flex items-center gap-2">
             <div className="h-2 w-32 overflow-hidden rounded-full bg-slate-200">
@@ -146,6 +156,9 @@ function RigaPratica({ p, incassato, clientId, onIncassa }: { p: PraticaPagament
           </button>
         )}
       </form>
+      <button className="btn-secondary py-1 text-sm" onClick={() => onIncassa("")}>
+        <Plus size={15} /> Registra incasso
+      </button>
       {residuo > 0 && (
         <button className="btn-ghost text-xs" onClick={() => onIncassa(String(residuo).replace(".", ","))}>
           Incassa il residuo
@@ -238,7 +251,7 @@ function FormIncasso({ clientId, pratiche, iniziale, oggi, onChiudi }: { clientI
   );
 }
 
-function RigaIncasso({ i, pratica, puoAnnullare, clientId }: { i: Incasso; pratica: string; puoAnnullare: boolean; clientId: string }) {
+function RigaIncasso({ i, puoAnnullare, clientId }: { i: Incasso; puoAnnullare: boolean; clientId: string }) {
   const [inCorso, avvia] = useTransition();
   const [errore, setErrore] = useState<string | null>(null);
   return (
@@ -247,11 +260,10 @@ function RigaIncasso({ i, pratica, puoAnnullare, clientId }: { i: Incasso; prati
       <td className={`px-4 py-2 text-right font-medium whitespace-nowrap ${i.annullato ? "line-through" : ""}`}>{euro(i.importo)}</td>
       <td className="px-4 py-2">{METODI_PAGAMENTO[i.metodo]}</td>
       <td className="px-4 py-2">
-        {pratica}
-        {i.descrizione && <div className="text-xs text-slate-500">{i.descrizione}</div>}
+        {i.descrizione ?? ""}
         {i.annullato && <div className="text-xs text-red-600">Annullato: {i.annullato_motivo}</div>}
         {errore && <div className="text-xs text-red-600">{errore}</div>}
-        <div className="text-xs text-slate-400">{i.operatore}</div>
+        {i.operatore && <div className="text-xs text-slate-400">{i.operatore}</div>}
       </td>
       <td className="px-4 py-2 whitespace-nowrap">
         <a className="inline-flex items-center gap-1 text-brand-700 hover:underline" href={`/api/ricevute/${i.id}`} target="_blank">

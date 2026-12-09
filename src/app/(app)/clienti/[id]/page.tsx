@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
-import { Pencil, MessageCircle, Phone, Mail } from "lucide-react";
+import { Pencil, Phone, Mail, MoreHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { richiediProfilo } from "@/lib/auth";
 import { aiDisponibile } from "@/lib/ai/claude";
@@ -19,7 +20,6 @@ import { caricaModelliDocumento } from "@/lib/modelli-server";
 import { PulsanteGeneraDocumento } from "@/components/cliente/genera-documento";
 import { oggiRoma } from "@/lib/tempo";
 import { euro } from "@/lib/importi";
-import { Pagamenti } from "@/components/cliente/pagamenti";
 import { StrumentiAi } from "@/components/cliente/strumenti-ai";
 import { ColonnaLaterale, coloreScadenza, type ImpegnoLaterale, type PraticaLaterale } from "@/components/cliente/colonna-laterale";
 
@@ -28,7 +28,6 @@ const SCHEDE = [
   { id: "documenti", label: "Documenti" },
   { id: "agenda", label: "Agenda e attività" },
   { id: "pratiche", label: "Pratiche" },
-  { id: "pagamenti", label: "Pagamenti" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "anagrafica", label: "Anagrafica" },
 ] as const;
@@ -36,44 +35,51 @@ const SCHEDE = [
 export default async function ClientePage({ params, searchParams }: PageProps<"/clienti/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
-  const scheda = SCHEDE.find((s) => s.id === sp.tab)?.id ?? "diario";
-  const profilo = await richiediProfilo();
+  // «pagamenti» ora sta dentro le pratiche (i vecchi link continuano a funzionare)
+  const scheda = SCHEDE.find((s) => s.id === (sp.tab === "pagamenti" ? "pratiche" : sp.tab))?.id ?? "diario";
   const supabase = await createClient();
 
-  const { data: c } = await supabase.from("clients").select("*, offices(nome)").eq("id", id).maybeSingle();
-  if (!c) notFound();
-
-  const [{ count: nNote }, { count: nDoc }, { data: praticheAperte }, { count: nWa }, { count: nAtt }] = await Promise.all([
+  // tutte le richieste partono insieme (una sola attesa invece di quattro in fila)
+  const [
+    profilo,
+    { data: c },
+    { count: nNote },
+    { count: nDoc },
+    { data: tuttePratiche },
+    { count: nWa },
+    { count: nAtt },
+    { data: pagati },
+    { data: vociTutte },
+    { data: appuntamenti },
+    { data: attivita },
+  ] = await Promise.all([
+    richiediProfilo(),
+    supabase.from("clients").select("*, offices(nome)").eq("id", id).maybeSingle(),
     supabase.from("client_notes").select("id", { count: "exact", head: true }).eq("client_id", id),
     supabase.from("documents").select("id", { count: "exact", head: true }).eq("client_id", id),
-    supabase.from("cases").select("id, tipo, stato").eq("client_id", id).not("stato", "in", "(conclusa_positiva,conclusa_negativa,archiviata)"),
+    supabase.from("cases").select("id, tipo, stato, compenso").eq("client_id", id).order("data_apertura", { ascending: false }),
     supabase.from("whatsapp_messages").select("id", { count: "exact", head: true }).eq("client_id", id).eq("da_gestire", true),
     supabase.from("tasks").select("id", { count: "exact", head: true }).eq("client_id", id).eq("stato", "da_fare"),
-  ]);
-  const [modelliDoc, { data: tuttePratiche }, { data: pagati }] = await Promise.all([
-    caricaModelliDocumento(supabase, c.office_id),
-    supabase.from("cases").select("id, tipo, compenso").eq("client_id", id).order("data_apertura", { ascending: false }),
     supabase.from("payments").select("importo, case_id").eq("client_id", id).eq("annullato", false),
+    supabase.from("case_checklist").select("case_id, voce, fatto, ordine, cases!inner(client_id)").eq("cases.client_id", id).order("ordine"),
+    supabase.from("appointments").select("id, inizio, titolo, tipo").eq("client_id", id).gte("inizio", istanteFa(0)).neq("stato", "annullato").order("inizio").limit(3),
+    supabase.from("tasks").select("id, titolo, scadenza").eq("client_id", id).eq("stato", "da_fare").order("scadenza", { nullsFirst: false }).limit(3),
   ]);
+  if (!c) notFound();
+  const CHIUSE = ["conclusa_positiva", "conclusa_negativa", "archiviata"];
+  const praticheAperte = (tuttePratiche ?? []).filter((x) => !CHIUSE.includes(x.stato));
+  const voci = vociTutte ?? [];
   const daIncassare = (tuttePratiche ?? []).reduce(
     (s, p) => s + Math.max(0, Number(p.compenso ?? 0) - (pagati ?? []).filter((x) => x.case_id === p.id).reduce((t, x) => t + Number(x.importo), 0)),
     0,
   );
-  const conteggi: Record<string, number | null> = { agenda: nAtt, diario: nNote, documenti: nDoc, pratiche: praticheAperte?.length ?? 0, whatsapp: nWa };
+  const conteggi: Record<string, number | null> = { agenda: nAtt, diario: nNote, documenti: nDoc, pratiche: praticheAperte.length, whatsapp: nWa };
 
-  // dati per le pillole dell'intestazione e la colonna a destra
-  const [{ data: voci }, { data: appuntamenti }, { data: attivita }] = await Promise.all([
-    praticheAperte?.length
-      ? supabase.from("case_checklist").select("case_id, voce, fatto, ordine").in("case_id", praticheAperte.map((x) => x.id)).order("ordine")
-      : Promise.resolve({ data: [] as { case_id: string; voce: string; fatto: boolean }[] }),
-    supabase.from("appointments").select("id, inizio, titolo, tipo").eq("client_id", id).gte("inizio", istanteFa(0)).neq("stato", "annullato").order("inizio").limit(3),
-    supabase.from("tasks").select("id, titolo, scadenza").eq("client_id", id).eq("stato", "da_fare").order("scadenza", { nullsFirst: false }).limit(3),
-  ]);
-  const pratiche: PraticaLaterale[] = (praticheAperte ?? []).map((x) => ({
+  const pratiche: PraticaLaterale[] = praticheAperte.map((x) => ({
     id: x.id,
     tipo: x.tipo,
     stato: x.stato,
-    voci: (voci ?? []).filter((v) => v.case_id === x.id),
+    voci: voci.filter((v) => v.case_id === x.id),
   }));
   const compenso = (tuttePratiche ?? []).reduce((t, x) => t + Number(x.compenso ?? 0), 0);
   const incassato = (pagati ?? []).reduce((t, x) => t + Number(x.importo), 0);
@@ -110,28 +116,32 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
                     <Mail size={14} /> {c.email}
                   </span>
                 )}
-                {c.tags.map((t) => (
+                {c.tags.filter((t) => t !== "importato").map((t) => (
                   <span key={t} className="badge bg-slate-100 text-xs font-medium text-slate-600">
                     {t}
                   </span>
                 ))}
               </h1>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-              {c.telefono && (
-                <Link href={`/whatsapp/${c.telefono}`} className="btn-secondary px-3 py-1.5 text-sm">
-                  <MessageCircle size={15} /> WhatsApp
-                </Link>
+            <div className="flex items-start gap-1.5">
+              <Suspense fallback={<span className="btn-secondary px-3 py-1.5 text-sm opacity-60">Genera documento</span>}>
+                <GeneraDocumentoCliente clientId={c.id} officeId={c.office_id} pratiche={(tuttePratiche ?? []).map((x) => ({ id: x.id, tipo: x.tipo }))} />
+              </Suspense>
+              {profilo.ruolo !== "operatore" && (
+                <details className="relative">
+                  <summary className="btn-secondary cursor-pointer list-none px-2.5 py-1.5" aria-label="Altre azioni" title="Altre azioni">
+                    <MoreHorizontal size={16} />
+                  </summary>
+                  <div className="absolute right-0 z-30 mt-1 rounded-lg border border-slate-200 bg-white p-2 shadow-lg">
+                    <EliminaCliente clientId={c.id} />
+                  </div>
+                </details>
               )}
-              <PulsanteGeneraDocumento clientId={c.id} modelli={modelliDoc} pratiche={tuttePratiche ?? []} />
-              <Link href={`/clienti/${c.id}/modifica`} className="btn-secondary px-3 py-1.5 text-sm">
-                <Pencil size={15} /> Modifica
-              </Link>
-              {profilo.ruolo !== "operatore" && <EliminaCliente clientId={c.id} />}
             </div>
           </div>
 
           <div className="mt-2.5 flex flex-wrap gap-2 text-[13px]">
+            {(c.permesso_scadenza || c.permesso_tipo) && (
             <Pillola colore={c.permesso_scadenza ? coloreScadenza(gPermesso) : "neutro"} href={`/clienti/${c.id}?tab=anagrafica`}>
               Permesso{c.permesso_tipo ? ` (${c.permesso_tipo})` : ""}:{" "}
               {c.permesso_scadenza ? (
@@ -143,9 +153,12 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
                 "—"
               )}
             </Pillola>
-            <Pillola colore={c.passaporto_scadenza ? coloreScadenza(gPassaporto) : "neutro"} href={`/clienti/${c.id}?tab=anagrafica`}>
-              Passaporto: {c.passaporto_scadenza ? <b>{gPassaporto !== null && gPassaporto < 0 ? "scaduto" : "valido fino al"} {data(c.passaporto_scadenza)}</b> : "—"}
-            </Pillola>
+            )}
+            {c.passaporto_scadenza && (
+              <Pillola colore={coloreScadenza(gPassaporto)} href={`/clienti/${c.id}?tab=anagrafica`}>
+                Passaporto: <b>{gPassaporto !== null && gPassaporto < 0 ? "scaduto" : "valido fino al"} {data(c.passaporto_scadenza)}</b>
+              </Pillola>
+            )}
             {/* sui monitor grandi pratiche e pagamenti sono nella colonna a destra */}
             <Pillola colore="neutro" href={`/clienti/${c.id}?tab=pratiche`} soloStretto>
               {pratiche.length ? (
@@ -160,7 +173,7 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
                 "Nessuna pratica in corso"
               )}
             </Pillola>
-            <Pillola colore={daIncassare > 0 ? "rosso" : "neutro"} href={`/clienti/${c.id}?tab=pagamenti`} soloStretto>
+            <Pillola colore={daIncassare > 0 ? "rosso" : "neutro"} href={`/clienti/${c.id}?tab=pratiche`} soloStretto>
               {daIncassare > 0 ? (
                 <>
                   Da incassare: <b>{euro(daIncassare)}</b>
@@ -177,7 +190,7 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
 
         {/* Schede + strumenti AI */}
         <div className="mb-3 flex items-end justify-between gap-2 border-b border-slate-200">
-          <div className="flex min-w-0 gap-1 overflow-x-auto">
+          <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden">
             {SCHEDE.map((s) => (
               <Link
                 key={s.id}
@@ -196,13 +209,14 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
           <StrumentiAi clientId={c.id} aiAttiva={aiDisponibile()} riassunto={riassunto} noteTotali={nNote ?? 0} />
         </div>
 
+        <Suspense key={scheda} fallback={<CaricamentoScheda />}>
         {scheda === "diario" && <SchedaDiario clientId={c.id} puoEliminare={profilo.ruolo !== "operatore"} />}
         {scheda === "documenti" && <SchedaDocumenti clientId={c.id} officeId={c.office_id} />}
         {scheda === "agenda" && <SchedaAgenda cliente={{ id: c.id, nome: c.nome, cognome: c.cognome }} />}
-        {scheda === "pratiche" && <SchedaPratiche clientId={c.id} officeId={c.office_id} />}
-        {scheda === "pagamenti" && <SchedaPagamenti clientId={c.id} puoAnnullare={profilo.ruolo !== "operatore"} />}
+        {scheda === "pratiche" && <SchedaPratiche clientId={c.id} officeId={c.office_id} puoAnnullare={profilo.ruolo !== "operatore"} />}
         {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
         {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
+        </Suspense>
       </div>
 
       <ColonnaLaterale
@@ -216,6 +230,22 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
         noteTotali={nNote ?? 0}
         aiAttiva={aiDisponibile()}
       />
+    </div>
+  );
+}
+
+async function GeneraDocumentoCliente({ clientId, officeId, pratiche }: { clientId: string; officeId: string; pratiche: { id: string; tipo: string }[] }) {
+  const supabase = await createClient();
+  const modelli = await caricaModelliDocumento(supabase, officeId);
+  return <PulsanteGeneraDocumento clientId={clientId} modelli={modelli} pratiche={pratiche} />;
+}
+
+function CaricamentoScheda() {
+  return (
+    <div className="animate-pulse space-y-2" aria-busy="true" aria-label="Caricamento">
+      <div className="h-16 rounded-xl bg-slate-100" />
+      <div className="h-16 rounded-xl bg-slate-100" />
+      <div className="h-16 rounded-xl bg-slate-100" />
     </div>
   );
 }
@@ -241,37 +271,15 @@ async function SchedaDiario({ clientId, puoEliminare }: { clientId: string; puoE
     .from("client_notes")
     .select("id, numero, data_visita, testo, origine, rettifica_di, created_at, profiles(nome_completo)")
     .eq("client_id", clientId)
-    // in ordine di visita (le note importate o scritte in ritardo finiscono al loro posto)
-    .order("data_visita", { ascending: false })
-    .order("numero", { ascending: false });
+    // in ordine cronologico, dalla più vecchia alla più recente (le note scritte in ritardo finiscono al loro posto)
+    .order("data_visita", { ascending: true })
+    .order("numero", { ascending: true });
   return (
     <Diario
       clientId={clientId}
       puoEliminare={puoEliminare}
       aiAttiva={aiDisponibile()}
       note={(note ?? []).map((n) => ({ ...n, autore: n.profiles?.nome_completo ?? null }))}
-    />
-  );
-}
-
-async function SchedaPagamenti({ clientId, puoAnnullare }: { clientId: string; puoAnnullare: boolean }) {
-  const supabase = await createClient();
-  const [{ data: pratiche }, { data: incassi }] = await Promise.all([
-    supabase.from("cases").select("id, tipo, compenso, stato").eq("client_id", clientId).order("data_apertura", { ascending: false }),
-    supabase
-      .from("payments")
-      .select("id, data, importo, metodo, descrizione, case_id, numero_ricevuta, anno, annullato, annullato_motivo, profiles!payments_incassato_da_fkey(nome_completo)")
-      .eq("client_id", clientId)
-      .order("data", { ascending: false })
-      .order("created_at", { ascending: false }),
-  ]);
-  return (
-    <Pagamenti
-      clientId={clientId}
-      pratiche={(pratiche ?? []).map((p) => ({ ...p, compenso: p.compenso === null ? null : Number(p.compenso) }))}
-      incassi={(incassi ?? []).map(({ profiles, ...i }) => ({ ...i, importo: Number(i.importo), operatore: profiles?.nome_completo ?? null }))}
-      puoAnnullare={puoAnnullare}
-      oggi={oggiRoma()}
     />
   );
 }
@@ -309,17 +317,34 @@ async function SchedaAgenda({ cliente }: { cliente: { id: string; nome: string; 
   );
 }
 
-async function SchedaPratiche({ clientId, officeId }: { clientId: string; officeId: string }) {
+async function SchedaPratiche({ clientId, officeId, puoAnnullare }: { clientId: string; officeId: string; puoAnnullare: boolean }) {
   const supabase = await createClient();
-  const [{ data: pratiche }, { data: voci }, { data: documenti }, modelli] = await Promise.all([
+  const [{ data: pratiche }, { data: voci }, { data: documenti }, modelli, { data: incassi }] = await Promise.all([
     supabase.from("cases").select("*").eq("client_id", clientId).order("data_apertura", { ascending: false }),
     supabase.from("case_checklist").select("id, case_id, voce, fatto, document_id, cases!inner(client_id)").eq("cases.client_id", clientId).order("ordine"),
     supabase.from("documents").select("id, nome").eq("client_id", clientId).order("created_at", { ascending: false }),
     caricaModelliDocumento(supabase, officeId),
+    supabase
+      .from("payments")
+      .select("id, data, importo, metodo, descrizione, case_id, numero_ricevuta, anno, annullato, annullato_motivo, profiles!payments_incassato_da_fkey(nome_completo)")
+      .eq("client_id", clientId)
+      .order("data", { ascending: false })
+      .order("created_at", { ascending: false }),
   ]);
   const checklist: Record<string, { id: string; voce: string; fatto: boolean; document_id: string | null }[]> = {};
   for (const v of voci ?? []) (checklist[v.case_id] ??= []).push({ id: v.id, voce: v.voce, fatto: v.fatto, document_id: v.document_id });
-  return <Pratiche clientId={clientId} pratiche={pratiche ?? []} checklist={checklist} documenti={documenti ?? []} modelli={modelli} />;
+  return (
+    <Pratiche
+      clientId={clientId}
+      pratiche={pratiche ?? []}
+      checklist={checklist}
+      documenti={documenti ?? []}
+      modelli={modelli}
+      incassi={(incassi ?? []).map(({ profiles, ...i }) => ({ ...i, importo: Number(i.importo), operatore: profiles?.nome_completo ?? null }))}
+      puoAnnullare={puoAnnullare}
+      oggi={oggiRoma()}
+    />
+  );
 }
 
 async function SchedaWhatsapp({ clientId, telefono }: { clientId: string; telefono: string | null }) {
@@ -369,6 +394,12 @@ function SchedaAnagrafica({ c }: { c: Record<string, unknown> & { lingua_preferi
   ];
   return (
     <div className="card divide-y divide-slate-100">
+      <div className="flex items-center justify-between px-5 py-3">
+        <h2 className="font-semibold">Dati anagrafici</h2>
+        <Link href={`/clienti/${c.id as string}/modifica`} className="btn-primary py-1.5 text-sm">
+          <Pencil size={15} /> Modifica
+        </Link>
+      </div>
       {righe.map(([k, v]) => (
         <div key={k} className="grid grid-cols-3 gap-4 px-5 py-2.5 text-sm">
           <div className="text-slate-500">{k}</div>

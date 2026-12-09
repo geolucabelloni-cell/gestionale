@@ -41,6 +41,8 @@ test("importazione CSV da TeamSystem: anagrafiche, aggiornamento senza duplicati
   await page.goto("/clienti?q=Mamadou");
   await page.locator("table a", { hasText: "Diallo" }).first().click();
   const note = page.locator("div.card p.text-sm");
-  await expect(note.first()).toHaveText("Primo contatto: richiesta rinnovo"); // la più recente in alto
+  // in ordine cronologico: la più vecchia in alto, la più recente in fondo (accanto a «Nuova nota»)
+  await expect(note.first()).toHaveText("Nota più vecchia");
+  await expect(note.last()).toHaveText("Primo contatto: richiesta rinnovo");
   await expect(page.getByText("Importata da TeamSystem").first()).toBeVisible();
 });

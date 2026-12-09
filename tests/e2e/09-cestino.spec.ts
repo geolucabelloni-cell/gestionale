@@ -61,6 +61,7 @@ test("cliente e pratica nel cestino: spariscono, si ripristinano, dopo 30 giorni
   // cliente
   await page.goto(`/clienti/${id}`);
   page.once("dialog", (d) => d.accept());
+  await page.getByLabel("Altre azioni").click(); // «Elimina» sta nel menu ⋯
   await page.getByRole("button", { name: "Elimina", exact: true }).click();
   await expect(page.getByText("Cliente spostato nel cestino")).toBeVisible();
   await page.goto("/clienti?q=Cestinato");

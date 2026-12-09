@@ -87,7 +87,7 @@ export function ColonnaLaterale(p: {
         })}
       </Riquadro>
 
-      <Riquadro titolo="Pagamenti" href={`${base}?tab=pagamenti`}>
+      <Riquadro titolo="Pagamenti" href={`${base}?tab=pratiche`}>
         {p.pagamenti.compenso === 0 && p.pagamenti.incassato === 0 ? (
           <p className="text-slate-500">Nessun compenso indicato</p>
         ) : (

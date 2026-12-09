@@ -36,9 +36,10 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims verifica la firma del token sul server del gestionale (chiavi pubbliche di Supabase,
+  // tenute in memoria) invece di chiedere a Supabase a ogni clic; se serve rinnova la sessione.
+  const { data } = await supabase.auth.getClaims();
+  const user = data?.claims?.sub ? { id: data.claims.sub } : null;
 
   const path = request.nextUrl.pathname;
   const pubblica = PUBBLICHE.some((p) => path === p || path.startsWith(p + "/"));

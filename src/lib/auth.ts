@@ -15,14 +15,14 @@ export type Profilo = {
 /** Profilo dell'utente collegato (una sola query per richiesta). */
 export const getProfilo = cache(async (): Promise<Profilo | null> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return null;
+  // identità verificata dalla firma del token (senza una chiamata a Supabase a ogni pagina)
+  const { data: sessione } = await supabase.auth.getClaims();
+  const userId = sessione?.claims?.sub;
+  if (!userId) return null;
   const { data } = await supabase
     .from("profiles")
     .select("id, email, nome_completo, ruolo, office_id, attivo, offices(nome)")
-    .eq("id", user.id)
+    .eq("id", userId)
     .single();
   if (!data || !data.attivo) return null;
   return {
