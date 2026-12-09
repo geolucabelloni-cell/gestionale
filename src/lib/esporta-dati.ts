@@ -17,6 +17,8 @@ export const TABELLE_BACKUP: [string, string][] = [
   ["appuntamenti", "appointments"],
   ["attivita", "tasks"],
   ["whatsapp_messaggi", "whatsapp_messages"],
+  ["pec_messaggi", "pec_messaggi"],
+  ["pec_solleciti", "pec_solleciti"],
   ["modelli_documento", "document_templates"],
   ["modelli_checklist", "checklist_templates"],
   ["registro_attivita", "audit_log"],

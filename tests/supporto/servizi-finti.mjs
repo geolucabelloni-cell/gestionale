@@ -4,10 +4,15 @@
  * GET /__registro restituisce tutte le richieste ricevute, POST /__azzera lo svuota.
  */
 import http from "node:http";
+import { costruisciInviata, costruisciPec, costruisciRicevuta, nuovoId } from "./pec.mjs";
 
 const PORTA = Number(process.env.PORTA_SERVIZI_FINTI ?? 4010);
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 let registro = [];
+
+// casella PEC finta: posta in arrivo e inviata, con le ricevute generate a ogni invio
+let pec = { arrivo: [], inviate: [], uid: 0 };
+const aggiungiPec = (cartella, raw, data = new Date()) => pec[cartella].push({ uid: ++pec.uid, raw: Buffer.from(raw), data });
 
 const messaggio = (testo) => ({
   id: "msg_finto",
@@ -66,6 +71,13 @@ function rispostaAi(corpo) {
     const scelte = [...testo.matchAll(/\(base: ([^,]+), motivo[^)]*\)\n\s+- chiave "([^"]+)"/g)].map((m) => ({ base: m[1], scelta: m[2], certo: true }));
     return JSON.stringify({ scelte });
   }
+  if (sys.includes("addetto alla posta certificata")) {
+    const testo = typeof corpo.messages?.[0]?.content === "string" ? corpo.messages[0].content : "";
+    const cliente = testo.match(/client_id "([^"]+)"/)?.[1] ?? null;
+    const pratica = testo.match(/pratica "([^"]+)"/)?.[1] ?? null;
+    const ricevuta = /DIREZIONE: ricevuta/.test(testo);
+    return JSON.stringify({ client_id: cliente, case_id: pratica, certo: !!cliente, riassunto: "Riassunto di prova della PEC.", azione: ricevuta ? "Avvisare il cliente della comunicazione" : null, scadenza: null });
+  }
   if (sys.includes("archivista"))
     return JSON.stringify({ tipo_documento: "Passaporto", riepilogo: "Passaporto intestato al cliente, scade nel 2030.", cartella_suggerita: "Documenti di identità", scadenza: "2030-05-01", nome_file_suggerito: "Passaporto cliente" });
   if (sys.includes("Estrai i dati"))
@@ -104,7 +116,34 @@ http
       /* non JSON */
     }
     if (req.url === "/__registro") return json(res, registro);
-    if (req.url === "/__azzera") return ((registro = []), json(res, { ok: true }));
+    if (req.url === "/__azzera") return ((registro = []), (pec = { arrivo: [], inviate: [], uid: 0 }), json(res, { ok: true }));
+    // le prove mettono una PEC nella casella finta
+    if (req.url === "/__pec/arrivo" && req.method === "POST") {
+      aggiungiPec("arrivo", await costruisciPec(corpo));
+      return json(res, { ok: true });
+    }
+    if (req.url === "/__pec/inviate" && req.method === "POST") {
+      aggiungiPec("inviate", await costruisciInviata(corpo));
+      return json(res, { ok: true });
+    }
+    if (req.url.startsWith("/pec/arrivo") || req.url.startsWith("/pec/inviate")) {
+      const u = new URL(req.url, "http://x");
+      const cartella = u.pathname.endsWith("arrivo") ? "arrivo" : "inviate";
+      const da = Number(u.searchParams.get("da") ?? 0);
+      const dal = u.searchParams.get("dal");
+      const limite = Number(u.searchParams.get("limite") ?? 50);
+      const elenco = pec[cartella].filter((m) => m.uid > da && (da > 0 || !dal || m.data >= new Date(dal))).slice(0, limite);
+      return json(res, elenco.map((m) => ({ uid: m.uid, raw: m.raw.toString("base64") })));
+    }
+    if (req.url === "/pec/invia" && req.method === "POST") {
+      const messageId = nuovoId("pec.test");
+      const allegati = (corpo.allegati ?? []).map((a) => ({ filename: a.nome, content: Buffer.from(a.contenuto, "base64"), contentType: a.mime }));
+      aggiungiPec("inviate", await costruisciInviata({ da: corpo.da, a: corpo.a, oggetto: corpo.oggetto, testo: corpo.testo, allegati, messageId }));
+      const base = { riferimento: messageId, da: corpo.da, a: corpo.a, oggetto: corpo.oggetto };
+      aggiungiPec("arrivo", await costruisciRicevuta({ ...base, tipo: "accettazione" }));
+      aggiungiPec("arrivo", await costruisciRicevuta({ ...base, tipo: /errore/.test(corpo.a) ? "errore-consegna" : "avvenuta-consegna" }));
+      return json(res, { messageId });
+    }
     registro.push({ url: req.url, metodo: req.method, corpo });
 
     if (req.url.startsWith("/v1/messages")) return json(res, messaggio(rispostaAi(corpo)));

@@ -1,0 +1,306 @@
+import "server-only";
+import crypto from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Json } from "@/lib/database.types";
+import { BUCKET, percorsoStorage } from "@/lib/documenti";
+import { decifra } from "@/lib/cifratura";
+import { aiDisponibile, analizzaPec, type CandidatoPec } from "@/lib/ai/claude";
+import { oggiRoma } from "@/lib/tempo";
+import { STATI_PRATICA } from "@/lib/format";
+import { apriCasella, type Casella, type Cartella } from "./casella";
+import { indizi, leggiMessaggio, RICEVUTE, RICEVUTE_ERRORE, type MessaggioPec, type TipoPec } from "./busta";
+
+type Db = SupabaseClient<Database>;
+type Riga = Database["public"]["Tables"]["pec_messaggi"]["Row"];
+
+export const BUCKET_PEC = "pec";
+const MINUTI_TRA_CONTROLLI = 10;
+const PER_GIRO = 40; // messaggi letti per cartella a ogni controllo
+
+export type EsitoControllo = { saltato?: boolean; letti: number; smistati: number; daSmistare: number; solleciti: number; errore?: string };
+
+// ---------------------------------------------------------------------
+// Controllo della casella (al massimo ogni 10 minuti, oppure «Controlla ora»)
+// ---------------------------------------------------------------------
+export async function controllaPec(admin: Db, officeId: string, opz: { forza?: boolean; inviaAutomatici?: (casella: Casella) => Promise<number> } = {}): Promise<EsitoControllo> {
+  const esito: EsitoControllo = { letti: 0, smistati: 0, daSmistare: 0, solleciti: 0 };
+  // «prenota» il controllo: se due persone aprono il gestionale insieme, legge uno solo
+  const limite = new Date(Date.now() - MINUTI_TRA_CONTROLLI * 60_000).toISOString();
+  let q = admin.from("offices").update({ pec_ultimo_controllo: new Date().toISOString() }).eq("id", officeId).not("pec_indirizzo", "is", null);
+  if (!opz.forza) q = q.or(`pec_ultimo_controllo.is.null,pec_ultimo_controllo.lt.${limite}`);
+  const { data: sede } = await q.select("id, pec_indirizzo, pec_imap_host, pec_smtp_host, pec_leggi_dal").maybeSingle();
+  if (!sede?.pec_indirizzo) return { ...esito, saltato: true };
+
+  const { data: segreti } = await admin.from("office_secrets").select("pec_password_cifrata, pec_uid_arrivo, pec_uid_inviate").eq("office_id", officeId).maybeSingle();
+  if (!segreti?.pec_password_cifrata) return { ...esito, saltato: true };
+
+  let casella: Casella | null = null;
+  try {
+    casella = await apriCasella({ indirizzo: sede.pec_indirizzo, password: decifra(segreti.pec_password_cifrata), imapHost: sede.pec_imap_host, smtpHost: sede.pec_smtp_host });
+    // prima le inviate, così le ricevute in arrivo trovano già il messaggio a cui si riferiscono
+    for (const [cartella, colonna] of [["inviate", "pec_uid_inviate"], ["arrivo", "pec_uid_arrivo"]] as const) {
+      const daUid = Number(segreti[colonna] ?? 0);
+      const nuovi = await casella.nuovi(cartella as Cartella, daUid, PER_GIRO, sede.pec_leggi_dal);
+      for (const m of nuovi) {
+        const r = await registra(admin, officeId, m.raw, cartella === "inviate");
+        esito.letti++;
+        if (r === "smistata") esito.smistati++;
+        if (r === "da_smistare") esito.daSmistare++;
+        await admin.from("office_secrets").update(colonna === "pec_uid_arrivo" ? { pec_uid_arrivo: m.uid } : { pec_uid_inviate: m.uid }).eq("office_id", officeId);
+      }
+    }
+    if (opz.inviaAutomatici) esito.solleciti = await opz.inviaAutomatici(casella);
+    await admin.from("offices").update({ pec_errore: null }).eq("id", officeId);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    console.error("[pec] controllo non riuscito", msg);
+    await admin.from("offices").update({ pec_errore: msg.slice(0, 300) }).eq("id", officeId);
+    esito.errore = msg;
+  } finally {
+    await casella?.chiudi();
+  }
+  return esito;
+}
+
+// ---------------------------------------------------------------------
+// Registrazione di un messaggio letto dalla casella
+// ---------------------------------------------------------------------
+export async function registra(admin: Db, officeId: string, raw: Buffer, inviata: boolean): Promise<"duplicato" | "ricevuta" | "smistata" | "da_smistare"> {
+  const m = await leggiMessaggio(raw, inviata);
+  const percorso = `${officeId}/${m.data.toISOString().slice(0, 7)}/${crypto.randomUUID()}.eml`;
+  const { data: rec, error } = await admin
+    .from("pec_messaggi")
+    .insert({
+      office_id: officeId,
+      direzione: inviata ? "out" : "in", // le ricevute arrivano nella posta in arrivo
+      tipo: m.tipo,
+      message_id: m.messageId,
+      riferimento: m.riferimento,
+      mittente: m.mittente,
+      destinatari: m.destinatari,
+      oggetto: m.oggetto.slice(0, 500),
+      testo: m.testo,
+      data: m.data.toISOString(),
+      allegati: m.allegati.map((a) => ({ nome: a.nome, mime: a.mime, dimensione: a.contenuto.length })) as unknown as NonNullable<Json>,
+      storage_path: percorso,
+      smistamento: RICEVUTE.includes(m.tipo) ? "automatica" : "da_smistare",
+    })
+    .select("*")
+    .single();
+  if (error) {
+    if (error.code === "23505") return "duplicato"; // già letto (es. inviato dal gestionale e poi riletto nella posta inviata)
+    throw new Error(error.message);
+  }
+  await admin.storage.from(BUCKET_PEC).upload(percorso, raw, { contentType: "message/rfc822" });
+
+  if (RICEVUTE.includes(m.tipo)) {
+    await collegaRicevuta(admin, rec);
+    return "ricevuta";
+  }
+  return smista(admin, rec, m);
+}
+
+/** La ricevuta prende cliente e pratica del messaggio inviato; la consegna va nella pratica come prova. */
+async function collegaRicevuta(admin: Db, ric: Riga) {
+  if (!ric.riferimento) return;
+  const { data: inviato } = await admin
+    .from("pec_messaggi")
+    .select("id, client_id, case_id, oggetto, destinatari")
+    .eq("office_id", ric.office_id)
+    .eq("message_id", ric.riferimento)
+    .in("tipo", ["inviata"])
+    .maybeSingle();
+  if (!inviato?.client_id) return; // si collegherà quando il messaggio inviato verrà assegnato
+  await admin.from("pec_messaggi").update({ client_id: inviato.client_id, case_id: inviato.case_id }).eq("id", ric.id);
+  await archiviaRicevuta(admin, { ...ric, client_id: inviato.client_id, case_id: inviato.case_id });
+}
+
+async function archiviaRicevuta(admin: Db, ric: Riga) {
+  if (!ric.client_id) return;
+  if (ric.tipo === "avvenuta-consegna" && ric.storage_path) {
+    const { data: file } = await admin.storage.from(BUCKET_PEC).download(ric.storage_path);
+    if (file) await salvaDocumento(admin, ric.office_id, ric.client_id, ric.case_id, `Ricevuta consegna PEC - ${ric.oggetto ?? ""}.eml`, Buffer.from(await file.arrayBuffer()), "message/rfc822");
+  }
+  if ((RICEVUTE_ERRORE as string[]).includes(ric.tipo)) {
+    await admin.from("tasks").insert({
+      office_id: ric.office_id,
+      client_id: ric.client_id,
+      case_id: ric.case_id,
+      titolo: `PEC non consegnata: ${ric.oggetto ?? ""}`.slice(0, 200),
+      descrizione: `Il gestore ha segnalato «${ric.tipo}». Verificare l'indirizzo del destinatario e reinviare.`,
+      priorita: "alta",
+      scadenza: oggiRoma(),
+      origine: "pec",
+    });
+  }
+}
+
+// ---------------------------------------------------------------------
+// Smistamento: indizi + AI → cliente e pratica
+// ---------------------------------------------------------------------
+async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "oggetto" | "testo">): Promise<CandidatoPec[]> {
+  const testo = `${m.oggetto}\n${m.testo.slice(0, 3000)}`;
+  const ind = indizi(testo);
+  const trovati = new Map<string, { id: string; nome: string; cognome: string; codice_fiscale: string | null; data_nascita: string | null; tags: string[] }>();
+  const aggiungi = (righe: { id: string; nome: string; cognome: string; codice_fiscale: string | null; data_nascita: string | null; tags: string[] }[] | null) => {
+    for (const r of righe ?? []) if (trovati.size < 8) trovati.set(r.id, r);
+  };
+  const campi = "id, nome, cognome, codice_fiscale, data_nascita, tags";
+  for (const t of ind.tag) aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).contains("tags", [t]).limit(3)).data);
+  for (const cf of ind.codiciFiscali) aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).eq("codice_fiscale", cf).limit(3)).data);
+  for (const cui of [...ind.cui, ...ind.vestanet]) aggiungi((await admin.rpc("cerca_clienti", { termini: [cui], nel_diario: true }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(3)).data);
+  // nomi: coppie di parole con iniziale maiuscola nell'oggetto (es. «SOLIMAN Mahmoud»)
+  const parole = (m.oggetto.match(/[A-Za-zÀ-ÿ'’-]{3,}/g) ?? []).filter((p) => !/^(sollecito|esito|audizione|richiesta|istanza|convocazione|permesso|soggiorno|protezione|internazionale|ricongiungimento|familiare|cittadinanza|pratica|vestanet|prot|oggetto|commissione|questura|prefettura|rinnovo|rilascio|appuntamento|integrazione|documentazione|comunicazione|cui)$/i.test(p));
+  for (let i = 0; i + 1 < parole.length && trovati.size < 8; i++) {
+    aggiungi((await admin.rpc("cerca_clienti", { termini: [parole[i], parole[i + 1]], nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(3)).data);
+  }
+  if (!trovati.size) return [];
+  const ids = [...trovati.keys()];
+  const { data: pratiche } = await admin.from("cases").select("id, client_id, tipo, stato, riferimento_esterno, data_apertura").in("client_id", ids).is("eliminato_at", null).order("data_apertura", { ascending: false });
+  return ids.map((id) => {
+    const c = trovati.get(id)!;
+    return {
+      client_id: id,
+      descrizione: `${c.cognome} ${c.nome}${c.data_nascita ? `, nato/a il ${c.data_nascita}` : ""}${c.codice_fiscale ? `, CF ${c.codice_fiscale}` : ""}${c.tags.length ? `, tag ${c.tags.join(" ")}` : ""}`,
+      pratiche: (pratiche ?? [])
+        .filter((p) => p.client_id === id)
+        .map((p) => ({ id: p.id, descrizione: `${p.tipo} (${STATI_PRATICA[p.stato] ?? p.stato})${p.riferimento_esterno ? `, rif. ${p.riferimento_esterno}` : ""}, aperta il ${p.data_apertura}` })),
+    };
+  });
+}
+
+async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata" | "da_smistare"> {
+  const cand = await candidati(admin, rec.office_id, m);
+  let scelta: { client_id: string | null; case_id: string | null; certo: boolean; riassunto: string; azione: string | null; scadenza: string | null } | null = null;
+  if (aiDisponibile() && cand.length) {
+    try {
+      scelta = await analizzaPec({
+        direzione: rec.direzione as "in" | "out",
+        mittente: rec.mittente,
+        destinatari: rec.destinatari,
+        oggetto: rec.oggetto ?? "",
+        testo: rec.testo ?? "",
+        allegati: m.allegati.map((a) => a.nome),
+        candidati: cand,
+        oggi: oggiRoma(),
+      });
+    } catch (e) {
+      console.error("[pec] analisi AI non riuscita", e);
+    }
+  } else if (cand.length === 1 && (indizi(`${m.oggetto}\n${m.testo}`).tag.length || indizi(`${m.oggetto}\n${m.testo}`).codiciFiscali.length)) {
+    // senza AI: un solo candidato trovato con tag o codice fiscale
+    scelta = { client_id: cand[0].client_id, case_id: cand[0].pratiche.length === 1 ? cand[0].pratiche[0].id : null, certo: true, riassunto: "", azione: null, scadenza: null };
+  }
+  await admin.from("pec_messaggi").update({ ai_riassunto: scelta?.riassunto || null, ai_motivo: scelta ? null : cand.length ? "Abbinamento incerto" : "Nessun cliente riconosciuto" }).eq("id", rec.id);
+  if (scelta?.client_id && scelta.certo) {
+    await assegna(admin, rec.id, scelta.client_id, scelta.case_id, { automatica: true, azione: scelta.azione, scadenza: scelta.scadenza, allegati: m.allegati });
+    return "smistata";
+  }
+  return "da_smistare";
+}
+
+// ---------------------------------------------------------------------
+// Assegnazione a cliente e pratica (automatica o dall'elenco «da smistare»)
+// ---------------------------------------------------------------------
+export async function assegna(
+  admin: Db,
+  pecId: string,
+  clientId: string,
+  caseId: string | null,
+  opz: { automatica?: boolean; azione?: string | null; scadenza?: string | null; allegati?: { nome: string; mime: string; contenuto: Buffer }[]; utente?: string | null } = {},
+) {
+  const { data: rec } = await admin.from("pec_messaggi").select("*").eq("id", pecId).single();
+  if (!rec) throw new Error("PEC non trovata");
+  const { data: cli } = await admin.from("clients").select("id, office_id, tags").eq("id", clientId).single();
+  if (!cli || cli.office_id !== rec.office_id) throw new Error("Cliente di un'altra sede");
+  await admin.from("pec_messaggi").update({ client_id: clientId, case_id: caseId, smistamento: opz.automatica ? "automatica" : "smistata" }).eq("id", pecId);
+
+  // allegati della PEC ricevuta → documenti della pratica (dal messaggio originale se non già letti)
+  if (rec.direzione === "in" && rec.tipo !== "altro") {
+    let allegati = opz.allegati;
+    if (!allegati && rec.storage_path) {
+      const { data: file } = await admin.storage.from(BUCKET_PEC).download(rec.storage_path);
+      if (file) allegati = (await leggiMessaggio(Buffer.from(await file.arrayBuffer()))).allegati;
+    }
+    for (const a of allegati ?? []) await salvaDocumento(admin, rec.office_id, clientId, caseId, a.nome, a.contenuto, a.mime);
+  }
+
+  // nota nel diario
+  const chi = rec.direzione === "in" ? `ricevuta da ${rec.mittente ?? "?"}` : `inviata a ${rec.destinatari.join(", ")}`;
+  await admin.from("client_notes").insert({
+    office_id: rec.office_id,
+    client_id: clientId,
+    case_id: caseId,
+    numero: 0,
+    data_visita: rec.data.slice(0, 10),
+    testo: `[PEC ${chi}] ${rec.oggetto ?? ""}${rec.ai_riassunto ? `\n${rec.ai_riassunto}` : ""}${(rec.allegati as { nome: string }[]).length ? `\nAllegati: ${(rec.allegati as { nome: string }[]).map((a) => a.nome).join(", ")}` : ""}`,
+    origine: "sistema",
+    author_id: opz.utente ?? null,
+  });
+
+  // cosa fare (solo PEC ricevute)
+  if (rec.direzione === "in" && opz.azione) {
+    await admin.from("tasks").insert({ office_id: rec.office_id, client_id: clientId, case_id: caseId, titolo: opz.azione.slice(0, 200), descrizione: `Da PEC: ${rec.oggetto ?? ""}`, scadenza: opz.scadenza ?? null, priorita: "alta", origine: "pec" });
+  }
+
+  // tag dello studio scritti nella firma delle PEC inviate → etichette del cliente
+  if (rec.direzione === "out") {
+    const nuovi = indizi(rec.testo ?? "").tag.filter((t) => !cli.tags.map((x) => x.toLowerCase()).includes(t.toLowerCase()));
+    if (nuovi.length) await admin.from("clients").update({ tags: [...cli.tags, ...nuovi] }).eq("id", clientId);
+  }
+
+  // risposta dall'ufficio sollecitato → il sollecito si ferma e l'operatore verifica
+  if (rec.direzione === "in" && rec.mittente && caseId) {
+    const { data: fermati } = await admin
+      .from("pec_solleciti")
+      .update({ attivo: false, motivo_stop: `Risposta ricevuta il ${rec.data.slice(0, 10)}: ${rec.oggetto ?? ""}`.slice(0, 300) })
+      .eq("case_id", caseId)
+      .eq("attivo", true)
+      .ilike("destinatario", rec.mittente)
+      .select("id");
+    if (fermati?.length)
+      await admin.from("tasks").insert({ office_id: rec.office_id, client_id: clientId, case_id: caseId, titolo: `Risposta alla PEC di sollecito: verificare`, descrizione: rec.oggetto ?? null, priorita: "alta", scadenza: oggiRoma(), origine: "pec" });
+  }
+
+  // ricevute già arrivate per questo invio
+  if (rec.direzione === "out") {
+    const { data: ricevute } = await admin.from("pec_messaggi").select("*").eq("office_id", rec.office_id).eq("riferimento", rec.message_id).is("client_id", null);
+    for (const r of ricevute ?? []) {
+      await admin.from("pec_messaggi").update({ client_id: clientId, case_id: caseId }).eq("id", r.id);
+      await archiviaRicevuta(admin, { ...r, client_id: clientId, case_id: caseId });
+    }
+  }
+}
+
+/** Salva un file nei documenti del cliente (cartella «PEC»), collegato alla pratica. */
+export async function salvaDocumento(admin: Db, officeId: string, clientId: string, caseId: string | null, nome: string, contenuto: Buffer, mime: string) {
+  let { data: cartella } = await admin.from("folders").select("id").eq("client_id", clientId).is("parent_id", null).ilike("nome", "PEC").maybeSingle();
+  if (!cartella) cartella = (await admin.from("folders").insert({ office_id: officeId, client_id: clientId, nome: "PEC" }).select("id").single()).data;
+  const percorso = percorsoStorage(officeId, clientId, nome);
+  const up = await admin.storage.from(BUCKET).upload(percorso, contenuto, { contentType: mime || "application/octet-stream" });
+  if (up.error) throw new Error(up.error.message);
+  await admin.from("documents").insert({
+    office_id: officeId,
+    client_id: clientId,
+    case_id: caseId,
+    folder_id: cartella?.id ?? null,
+    nome: nome.slice(0, 200),
+    storage_path: percorso,
+    mime_type: mime,
+    dimensione: contenuto.length,
+    origine: "pec",
+  });
+}
+
+export type { TipoPec };
+
+/** Apre la casella PEC della sede (per inviare fuori dal controllo periodico). */
+export async function apriCasellaSede(admin: Db, officeId: string): Promise<{ casella: Casella; indirizzo: string } | null> {
+  const [{ data: sede }, { data: segreti }] = await Promise.all([
+    admin.from("offices").select("pec_indirizzo, pec_imap_host, pec_smtp_host").eq("id", officeId).maybeSingle(),
+    admin.from("office_secrets").select("pec_password_cifrata").eq("office_id", officeId).maybeSingle(),
+  ]);
+  if (!sede?.pec_indirizzo || !segreti?.pec_password_cifrata) return null;
+  const casella = await apriCasella({ indirizzo: sede.pec_indirizzo, password: decifra(segreti.pec_password_cifrata), imapHost: sede.pec_imap_host, smtpHost: sede.pec_smtp_host });
+  return { casella, indirizzo: sede.pec_indirizzo };
+}

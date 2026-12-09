@@ -1,0 +1,174 @@
+import { expect, test, type Page } from "@playwright/test";
+import { accedi, attendi, creaCliente, db, SERVIZI, sedeDiProva } from "../supporto/aiuti";
+
+/**
+ * PEC con la casella finta di servizi-finti.mjs (formato delle buste e delle ricevute come Legalmail).
+ * Nessun dato reale: nomi e indirizzi sono inventati.
+ */
+const CASELLA = "studio@pec.test";
+const UFFICIO = "immigrazione.prefettura@pec.interno.it";
+
+async function inArrivo(p: { da: string; oggetto: string; testo: string; allegati?: { filename: string; content: string; contentType?: string }[] }) {
+  await fetch(`${SERVIZI}/__pec/arrivo`, { method: "POST", body: JSON.stringify({ a: CASELLA, ...p }) });
+}
+async function inInviate(p: { a: string; oggetto: string; testo: string }) {
+  await fetch(`${SERVIZI}/__pec/inviate`, { method: "POST", body: JSON.stringify({ da: CASELLA, ...p }) });
+}
+async function controlla(page: Page) {
+  await page.goto("/pec");
+  await page.getByRole("button", { name: "Controlla ora" }).click();
+  await expect(page.getByText(/Letti \d+ messaggi/)).toBeVisible();
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  await fetch(`${SERVIZI}/__azzera`, { method: "POST" });
+});
+
+test.afterAll(async () => {
+  // le altre prove non devono trovare una casella collegata
+  const sede = await sedeDiProva();
+  await db.from("offices").update({ pec_indirizzo: null, pec_ultimo_controllo: null, pec_errore: null }).eq("id", sede);
+  await db.from("office_secrets").update({ pec_password_cifrata: null, pec_uid_arrivo: 0, pec_uid_inviate: 0 }).eq("office_id", sede);
+});
+
+test("casella PEC: collegamento, PEC assegnata da sola alla pratica, smistamento a mano", async ({ page }) => {
+  const sede = await sedeDiProva();
+  const cliente = await creaCliente({ nome: "Fatima", cognome: "Zahrani" });
+  const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Cittadinanza" }).select("id").single();
+  const altro = await creaCliente({ nome: "Karim", cognome: "Belmonte" });
+
+  await accedi(page);
+  await page.goto("/impostazioni");
+  const pec = page.locator("#pec");
+  await pec.locator("[name=pec_indirizzo]").fill(CASELLA);
+  await pec.locator("[name=pec_password]").fill("Password-Legalmail-1");
+  await pec.getByRole("button", { name: "Salva casella PEC" }).click();
+  await expect(pec.getByText("Casella PEC salvata")).toBeVisible();
+  // la password è salvata cifrata e non torna mai nella pagina
+  const { data: segreti } = await db.from("office_secrets").select("pec_password_cifrata").eq("office_id", sede).single();
+  expect(segreti!.pec_password_cifrata).toMatch(/^v1\./);
+  expect(segreti!.pec_password_cifrata).not.toContain("Password-Legalmail-1");
+  await page.reload();
+  expect(await page.content()).not.toContain("Password-Legalmail-1");
+  await page.locator("#pec").getByRole("button", { name: "Prova collegamento" }).click();
+  await expect(page.locator("#pec").getByText("Collegamento riuscito")).toBeVisible();
+
+  await inArrivo({
+    da: "protocollo.prefettura@pec.interno.it",
+    oggetto: "Convocazione ZAHRANI Fatima - cittadinanza",
+    testo: "Si comunica che la S.V. è convocata per il giuramento.",
+    allegati: [{ filename: "convocazione.pdf", content: "%PDF-1.4 prova", contentType: "application/pdf" }],
+  });
+  await inArrivo({ da: "info@pec.esempio.it", oggetto: "Comunicazione generica", testo: "Nessun riferimento a clienti." });
+  await controlla(page);
+
+  // PEC riconosciuta: nella pratica giusta, con allegato, nota nel diario e attività
+  const pecCliente = await attendi(async () => (await db.from("pec_messaggi").select("*").eq("client_id", cliente).maybeSingle()).data, "PEC assegnata al cliente");
+  expect(pecCliente.case_id).toBe(pratica!.id);
+  expect(pecCliente.smistamento).toBe("automatica");
+  const { data: doc } = await db.from("documents").select("nome, case_id").eq("client_id", cliente).eq("nome", "convocazione.pdf").single();
+  expect(doc!.case_id).toBe(pratica!.id);
+  const { data: nota } = await db.from("client_notes").select("testo, case_id").eq("client_id", cliente).like("testo", "[PEC ricevuta da%").single();
+  expect(nota!.case_id).toBe(pratica!.id);
+  expect((await db.from("tasks").select("id").eq("client_id", cliente).eq("origine", "pec")).data!.length).toBe(1);
+
+  await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await expect(page.getByText("Convocazione ZAHRANI Fatima - cittadinanza")).toBeVisible();
+  await expect(page.getByText("assegnata in automatico")).toBeVisible();
+
+  // PEC non riconosciuta: da smistare a mano
+  await page.goto("/pec");
+  await expect(page.getByText("Comunicazione generica")).toBeVisible();
+  await page.getByPlaceholder(/Cerca cliente/).fill("Belmonte");
+  await page.getByRole("button", { name: /Belmonte Karim/ }).click();
+  await page.getByRole("button", { name: "Assegna" }).click();
+  await expect(page.getByText("Nessuna PEC da smistare. 🎉")).toBeVisible();
+  const { data: assegnata } = await db.from("pec_messaggi").select("smistamento").eq("client_id", altro).single();
+  expect(assegnata!.smistamento).toBe("smistata");
+});
+
+test("sollecito: programmato, inviato con conferma, ricevute collegate, si ferma alla risposta", async ({ page }) => {
+  const sede = await sedeDiProva();
+  const cliente = await creaCliente({ nome: "Omar", cognome: "Haddadi" });
+  const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Ricongiungimento familiare" }).select("id").single();
+  const percorso = `${sede}/${cliente}/nulla-osta.pdf`;
+  await db.storage.from("documenti").upload(percorso, new Blob(["%PDF-1.4 nulla osta"]), { contentType: "application/pdf" });
+  await db.from("documents").insert({ client_id: cliente, office_id: sede, case_id: pratica!.id, nome: "Richiesta nulla osta.pdf", storage_path: percorso, mime_type: "application/pdf" });
+
+  await accedi(page);
+  await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await page.getByRole("button", { name: "Nuovo sollecito PEC" }).click();
+  await page.locator("[name=destinatario]").fill(UFFICIO);
+  await expect(page.locator("[name=oggetto]")).toHaveValue("SOLLECITO - HADDADI OMAR - Ricongiungimento familiare");
+  await expect(page.locator("[name=intervallo_giorni]")).toHaveValue("21");
+  await page.getByLabel("Richiesta nulla osta.pdf").check();
+  await page.getByRole("button", { name: "Programma sollecito" }).click();
+  await expect(page.getByText(`A ${UFFICIO} · ogni 21 giorni`)).toBeVisible();
+  const { data: s } = await db.from("pec_solleciti").select("*").eq("client_id", cliente).single();
+  expect(s!.modalita).toBe("conferma");
+  expect(s!.office_id).toBe(sede);
+
+  // alla scadenza compare in PEC → Solleciti e parte solo con la conferma
+  const oggi = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+  await db.from("pec_solleciti").update({ prossimo_invio: oggi }).eq("id", s!.id);
+  await page.goto("/pec?vista=solleciti");
+  const riga = page.getByRole("listitem").filter({ hasText: "Haddadi Omar" });
+  await expect(riga.getByText("da inviare")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await riga.getByRole("button", { name: "Invia ora" }).click();
+  await expect(riga.getByText(`Sollecito inviato a ${UFFICIO}`)).toBeVisible();
+  const { data: dopo } = await db.from("pec_solleciti").select("invii, prossimo_invio").eq("id", s!.id).single();
+  expect(dopo!.invii).toBe(1);
+  expect(dopo!.prossimo_invio > oggi).toBe(true);
+  const { data: inviata } = await db.from("pec_messaggi").select("allegati, message_id").eq("sollecito_id", s!.id).single();
+  expect(JSON.stringify(inviata!.allegati)).toContain("Richiesta nulla osta.pdf");
+
+  // le ricevute arrivano: consegna archiviata tra i documenti della pratica
+  await controlla(page);
+  await attendi(async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Ricevuta consegna PEC%").maybeSingle()).data, "ricevuta di consegna archiviata");
+  await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await expect(page.getByText("Consegnata", { exact: true })).toBeVisible();
+  await expect(page.getByText(/\[PEC inviata a/)).toBeHidden(); // la nota è nel diario, non qui
+  // la copia nella cartella «inviate» non crea doppioni
+  expect((await db.from("pec_messaggi").select("id").eq("message_id", inviata!.message_id).eq("tipo", "inviata")).data!.length).toBe(1);
+
+  // l'ufficio risponde: il sollecito si ferma e c'è un'attività per verificare
+  await inArrivo({ da: UFFICIO, oggetto: "Riscontro HADDADI Omar - ricongiungimento", testo: "Il nulla osta è in lavorazione." });
+  await controlla(page);
+  const fermo = await attendi(async () => {
+    const { data } = await db.from("pec_solleciti").select("attivo, motivo_stop").eq("id", s!.id).single();
+    return data && !data.attivo ? data : null;
+  }, "sollecito fermato dalla risposta");
+  expect(fermo.motivo_stop).toContain("Risposta ricevuta");
+  expect((await db.from("tasks").select("id").eq("client_id", cliente).like("titolo", "Risposta alla PEC di sollecito%")).data!.length).toBe(1);
+});
+
+test("PEC non consegnata: attività per l'operatore; tag dalla firma delle PEC inviate", async ({ page }) => {
+  const sede = await sedeDiProva();
+  const cliente = await creaCliente({ nome: "Lina", cognome: "Marouani" });
+  const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Rinnovo permesso" }).select("id").single();
+  const { data: s } = await db
+    .from("pec_solleciti")
+    .insert({ client_id: cliente, case_id: pratica!.id, office_id: sede, destinatario: "errore@pec.interno.it", oggetto: "SOLLECITO - MAROUANI LINA", testo: "Si sollecita.", prossimo_invio: "2020-01-01" })
+    .select("id")
+    .single();
+  // PEC inviata da Legalmail (fuori dal gestionale) con il tag dello studio nella firma
+  await inInviate({ a: UFFICIO, oggetto: "Istanza MAROUANI Lina", testo: "Si trasmette istanza.\n\nStudio IOSTRANIERO - rif. 4821 SS" });
+
+  await accedi(page);
+  await page.goto("/pec?vista=solleciti");
+  const riga = page.getByRole("listitem").filter({ hasText: "Marouani Lina" });
+  page.once("dialog", (d) => d.accept());
+  await riga.getByRole("button", { name: "Invia ora" }).click();
+  await expect(riga.getByText(/Sollecito inviato/)).toBeVisible();
+  await controlla(page);
+
+  await attendi(async () => (await db.from("tasks").select("id").eq("client_id", cliente).like("titolo", "PEC non consegnata%").maybeSingle()).data, "attività per PEC non consegnata");
+  const { data: cli } = await db.from("clients").select("tags").eq("id", cliente).single();
+  expect(cli!.tags).toContain("4821ss");
+  await page.goto("/pec?vista=inviate");
+  await expect(page.getByRole("listitem").filter({ hasText: "SOLLECITO - MAROUANI LINA" }).getByText("Non consegnata")).toBeVisible();
+  expect(s).toBeTruthy();
+});

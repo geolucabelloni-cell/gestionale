@@ -1,3 +1,6 @@
+import { ImpostazioniPec } from "@/components/pec/azioni";
+import { SERVER_LEGALMAIL } from "@/lib/pec/casella";
+import { oggiRoma } from "@/lib/tempo";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { richiediRuolo, ETICHETTE_RUOLO } from "@/lib/auth";
@@ -23,7 +26,11 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
   if (!sede) notFound();
   const { data: utenti } = await supabase.from("profiles").select("id, nome_completo, email, ruolo, attivo").eq("office_id", officeId).order("nome_completo");
   const { data: statoBackup } = await supabase.from("impostazioni_rete").select("valore").eq("chiave", "backup_stato").maybeSingle();
-  const { data: segreto } = await createAdminClient().from("office_secrets").select("wa_access_token, callbell_api_token, callbell_webhook_token").eq("office_id", officeId).maybeSingle();
+  const { data: segreto } = await createAdminClient()
+    .from("office_secrets")
+    .select("wa_access_token, callbell_api_token, callbell_webhook_token, pec_password_cifrata")
+    .eq("office_id", officeId)
+    .maybeSingle();
 
   // indirizzo pubblico: dalla configurazione, altrimenti ricavato dalla richiesta
   const h = await headers();
@@ -39,14 +46,39 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
         <p className="text-sm text-slate-500">{sede.nome}</p>
       </div>
 
-      <FormSede sede={sede} haTokenCallbell={!!segreto?.callbell_api_token} webhookCallbell={webhookCallbell} haToken={!!segreto?.wa_access_token} haTokenGlobale={!!process.env.WHATSAPP_ACCESS_TOKEN} aiAttiva={aiDisponibile()} webhookUrl={webhookUrl} />
+      <FormSede
+        sede={sede}
+        haTokenCallbell={!!segreto?.callbell_api_token}
+        webhookCallbell={webhookCallbell}
+        haToken={!!segreto?.wa_access_token}
+        haTokenGlobale={!!process.env.WHATSAPP_ACCESS_TOKEN}
+        aiAttiva={aiDisponibile()}
+        webhookUrl={webhookUrl}
+      />
+
+      <section id="pec" className="card scroll-mt-6 space-y-3 p-5">
+        <div>
+          <h2 className="font-semibold">PEC</h2>
+          <p className="text-sm text-slate-500">
+            Il gestionale legge la casella ogni 10 minuti mentre qualcuno lo usa: collega le PEC arrivate alla pratica giusta, archivia le ricevute di consegna
+            e invia i solleciti. La password viene salvata cifrata e non è mai visibile.
+          </p>
+        </div>
+        <ImpostazioniPec
+          officeId={officeId}
+          sede={sede}
+          passwordSalvata={!!segreto?.pec_password_cifrata}
+          oggi={oggiRoma()}
+          serverPredefiniti={SERVER_LEGALMAIL}
+        />
+      </section>
 
       <section className="card space-y-3 p-5">
         <h2 className="font-semibold">Backup dei dati</h2>
         {p.ruolo === "admin_rete" && <BackupNotturno stato={(statoBackup?.valore as unknown as StatoBackup) ?? null} cronAttivo={cronConfigurato()} />}
         <p className="text-sm text-slate-600">
-          Oltre alla copia automatica, puoi scaricare quando vuoi tutti i dati (clienti, diario, pratiche, agenda, attività, WhatsApp) in un file ZIP che si apre con Excel. I
-          file dei documenti non sono inclusi. Utile da conservare anche fuori da Supabase, ad esempio su un disco esterno.
+          Oltre alla copia automatica, puoi scaricare quando vuoi tutti i dati (clienti, diario, pratiche, agenda, attività, WhatsApp) in un file ZIP che si
+          apre con Excel. I file dei documenti non sono inclusi. Utile da conservare anche fuori da Supabase, ad esempio su un disco esterno.
         </p>
         <div className="flex flex-wrap gap-2">
           <a href={`/api/backup?sede=${officeId}`} className="btn-primary">

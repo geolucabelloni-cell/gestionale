@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X, Trash2, Columns3 } from "lucide-react";
+import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X, Trash2, Columns3, Mail } from "lucide-react";
 
 type Props = {
   nomeStudio: string;
@@ -13,6 +13,7 @@ type Props = {
   whatsappDaGestire: number;
   attivitaScadute: number;
   pipelineRitardo: number;
+  pecDaGestire: number;
   mostraImportazione: boolean;
 };
 
@@ -25,6 +26,7 @@ export function Sidebar(p: Props) {
     { href: "/clienti", label: "Clienti", icon: Users },
     { href: "/pipeline", label: "Pipeline contatti", icon: Columns3, badge: p.pipelineRitardo },
     { href: "/whatsapp", label: "WhatsApp", icon: MessageCircle, badge: p.whatsappDaGestire },
+    { href: "/pec", label: "PEC", icon: Mail, badge: p.pecDaGestire },
     { href: "/scadenze", label: "Scadenze e attività", icon: CalendarClock, badge: p.attivitaScadute },
     ...(p.ruoloCodice !== "operatore"
       ? [

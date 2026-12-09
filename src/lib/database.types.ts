@@ -25,17 +25,23 @@ export type Database = {
           Tables: {
             "appointments": {
                   Row: {
-                    "client_id": string | null,"codice_esterno": string | null,"created_at": string,"created_by": string | null,"fine": string,"id": string,"inizio": string,"luogo": string,"nominativo": string | null,"note": string | null,"office_id": string,"operatore_id": string | null,"stato": Database["public"]['Enums']["stato_appuntamento"],"telefono": string | null,"tipo": string,"titolo": string,"updated_at": string,"case_id": string | null
+                    "case_id": string | null,"client_id": string | null,"codice_esterno": string | null,"created_at": string,"created_by": string | null,"fine": string,"id": string,"inizio": string,"luogo": string,"nominativo": string | null,"note": string | null,"office_id": string,"operatore_id": string | null,"stato": Database["public"]['Enums']["stato_appuntamento"],"telefono": string | null,"tipo": string,"titolo": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine": string,"id"?: string,"inizio": string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo": string,"updated_at"?: string,"case_id"?: string | null
+                    "case_id"?: string | null,"client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine": string,"id"?: string,"inizio": string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine"?: string,"id"?: string,"inizio"?: string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo"?: string,"updated_at"?: string,"case_id"?: string | null
+                    "case_id"?: string | null,"client_id"?: string | null,"codice_esterno"?: string | null,"created_at"?: string,"created_by"?: string | null,"fine"?: string,"id"?: string,"inizio"?: string,"luogo"?: string,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"operatore_id"?: string | null,"stato"?: Database["public"]['Enums']["stato_appuntamento"],"telefono"?: string | null,"tipo"?: string,"titolo"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "appointments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "appointments_client_id_fkey"
       columns: ["client_id"]
 isOneToOne: false
@@ -133,14 +139,14 @@ isOneToOne: false
                   ]
                 },"cases": {
                   Row: {
-                    "client_id": string,"codice_esterno": string | null,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string,"eliminato_at": string | null,"eliminato_da": string | null
+                    "client_id": string,"codice_esterno": string | null,"compenso": number | null,"created_at": string,"created_by": string | null,"data_apertura": string,"descrizione": string | null,"eliminato_at": string | null,"eliminato_da": string | null,"id": string,"office_id": string,"prossima_scadenza": string | null,"riferimento_esterno": string | null,"stato": Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "client_id": string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string,"eliminato_at"?: string | null,"eliminato_da"?: string | null
+                    "client_id": string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"id"?: string,"office_id": string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo": string,"updated_at"?: string
                   }
                   Update: {
-                    "client_id"?: string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string,"eliminato_at"?: string | null,"eliminato_da"?: string | null
+                    "client_id"?: string,"codice_esterno"?: string | null,"compenso"?: number | null,"created_at"?: string,"created_by"?: string | null,"data_apertura"?: string,"descrizione"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"id"?: string,"office_id"?: string,"prossima_scadenza"?: string | null,"riferimento_esterno"?: string | null,"stato"?: Database["public"]['Enums']["stato_pratica"],"tipo"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -158,6 +164,12 @@ isOneToOne: false
     },{
       foreignKeyName: "cases_created_by_fkey"
       columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cases_eliminato_da_fkey"
+      columns: ["eliminato_da"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -191,14 +203,14 @@ isOneToOne: false
                   ]
                 },"client_notes": {
                   Row: {
-                    "author_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data_visita": string,"id": string,"numero": number,"office_id": string,"origine": Database["public"]['Enums']["origine_nota"],"rettifica_di": string | null,"testo": string,"case_id": string | null
+                    "author_id": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data_visita": string,"id": string,"numero": number,"office_id": string,"origine": Database["public"]['Enums']["origine_nota"],"rettifica_di": string | null,"testo": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "author_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero": number,"office_id": string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo": string,"case_id"?: string | null
+                    "author_id"?: string | null,"case_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero": number,"office_id": string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo": string
                   }
                   Update: {
-                    "author_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero"?: number,"office_id"?: string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo"?: string,"case_id"?: string | null
+                    "author_id"?: string | null,"case_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"data_visita"?: string,"id"?: string,"numero"?: number,"office_id"?: string,"origine"?: Database["public"]['Enums']["origine_nota"],"rettifica_di"?: string | null,"testo"?: string
                   }
                   Relationships: [
                     {
@@ -206,6 +218,12 @@ isOneToOne: false
       columns: ["author_id"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "client_notes_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "client_notes_client_id_fkey"
@@ -235,19 +253,25 @@ isOneToOne: false
                   ]
                 },"clients": {
                   Row: {
-                    "ai_riassunto": string | null,"ai_riassunto_at": string | null,"ai_riassunto_note": number | null,"cap": string | null,"citta": string | null,"cittadinanza": string | null,"codice": number,"codice_esterno": string | null,"codice_fiscale": string | null,"cognome": string,"consenso_privacy": boolean,"consenso_privacy_data": string | null,"created_at": string,"created_by": string | null,"data_nascita": string | null,"email": string | null,"id": string,"indirizzo": string | null,"lingua_preferita": string,"luogo_nascita": string | null,"nome": string,"note_generali": string | null,"office_id": string,"passaporto_numero": string | null,"passaporto_scadenza": string | null,"permesso_numero": string | null,"permesso_scadenza": string | null,"permesso_tipo": string | null,"search_text": string | null,"sesso": string | null,"stato_civile": string | null,"tags": (string)[],"telefono": string | null,"updated_at": string,"whatsapp_attivo": boolean,"eliminato_at": string | null,"eliminato_da": string | null
+                    "ai_riassunto": string | null,"ai_riassunto_at": string | null,"ai_riassunto_note": number | null,"cap": string | null,"citta": string | null,"cittadinanza": string | null,"codice": number,"codice_esterno": string | null,"codice_fiscale": string | null,"cognome": string,"consenso_privacy": boolean,"consenso_privacy_data": string | null,"created_at": string,"created_by": string | null,"data_nascita": string | null,"eliminato_at": string | null,"eliminato_da": string | null,"email": string | null,"id": string,"indirizzo": string | null,"lingua_preferita": string,"luogo_nascita": string | null,"nome": string,"note_generali": string | null,"office_id": string,"passaporto_numero": string | null,"passaporto_scadenza": string | null,"permesso_numero": string | null,"permesso_scadenza": string | null,"permesso_tipo": string | null,"search_text": string | null,"sesso": string | null,"stato_civile": string | null,"tags": (string)[],"telefono": string | null,"updated_at": string,"whatsapp_attivo": boolean
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome": string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome": string,"note_generali"?: string | null,"office_id": string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean,"eliminato_at"?: string | null,"eliminato_da"?: string | null
+                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome": string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome": string,"note_generali"?: string | null,"office_id": string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
                   }
                   Update: {
-                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome"?: string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome"?: string,"note_generali"?: string | null,"office_id"?: string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean,"eliminato_at"?: string | null,"eliminato_da"?: string | null
+                    "ai_riassunto"?: string | null,"ai_riassunto_at"?: string | null,"ai_riassunto_note"?: number | null,"cap"?: string | null,"citta"?: string | null,"cittadinanza"?: string | null,"codice"?: number,"codice_esterno"?: string | null,"codice_fiscale"?: string | null,"cognome"?: string,"consenso_privacy"?: boolean,"consenso_privacy_data"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_nascita"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"lingua_preferita"?: string,"luogo_nascita"?: string | null,"nome"?: string,"note_generali"?: string | null,"office_id"?: string,"passaporto_numero"?: string | null,"passaporto_scadenza"?: string | null,"permesso_numero"?: string | null,"permesso_scadenza"?: string | null,"permesso_tipo"?: string | null,"search_text"?: never,"sesso"?: string | null,"stato_civile"?: string | null,"tags"?: (string)[],"telefono"?: string | null,"updated_at"?: string,"whatsapp_attivo"?: boolean
                   }
                   Relationships: [
                     {
       foreignKeyName: "clients_created_by_fkey"
       columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "clients_eliminato_da_fkey"
+      columns: ["eliminato_da"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -281,17 +305,23 @@ isOneToOne: false
                   ]
                 },"documents": {
                   Row: {
-                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null,"eliminato_at": string | null,"eliminato_da": string | null,"backup_at": string | null,"case_id": string | null
+                    "ai_riepilogo": string | null,"ai_tipo_documento": string | null,"backup_at": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"dimensione": number | null,"eliminato_at": string | null,"eliminato_da": string | null,"folder_id": string | null,"id": string,"mime_type": string | null,"nome": string,"office_id": string,"origine": string,"storage_path": string,"uploaded_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"backup_at"?: string | null,"case_id"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"backup_at"?: string | null,"case_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome": string,"office_id": string,"origine"?: string,"storage_path": string,"uploaded_by"?: string | null
                   }
                   Update: {
-                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"backup_at"?: string | null,"case_id"?: string | null
+                    "ai_riepilogo"?: string | null,"ai_tipo_documento"?: string | null,"backup_at"?: string | null,"case_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"dimensione"?: number | null,"eliminato_at"?: string | null,"eliminato_da"?: string | null,"folder_id"?: string | null,"id"?: string,"mime_type"?: string | null,"nome"?: string,"office_id"?: string,"origine"?: string,"storage_path"?: string,"uploaded_by"?: string | null
                   }
                   Relationships: [
                     {
+      foreignKeyName: "documents_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "documents_client_id_fkey"
       columns: ["client_id"]
 isOneToOne: false
@@ -302,6 +332,12 @@ isOneToOne: false
       columns: ["client_id"]
 isOneToOne: false
       referencedRelation: "scadenze_permessi"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "documents_eliminato_da_fkey"
+      columns: ["eliminato_da"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "documents_folder_id_fkey"
@@ -383,14 +419,14 @@ isOneToOne: false
                   ]
                 },"office_secrets": {
                   Row: {
-                    "callbell_api_token": string | null,"callbell_webhook_token": string | null,"office_id": string,"wa_access_token": string | null
+                    "callbell_api_token": string | null,"callbell_webhook_token": string | null,"office_id": string,"pec_password_cifrata": string | null,"pec_uid_arrivo": number,"pec_uid_inviate": number,"pec_uidvalidity": string | null,"wa_access_token": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "callbell_api_token"?: string | null,"callbell_webhook_token"?: string | null,"office_id": string,"wa_access_token"?: string | null
+                    "callbell_api_token"?: string | null,"callbell_webhook_token"?: string | null,"office_id": string,"pec_password_cifrata"?: string | null,"pec_uid_arrivo"?: number,"pec_uid_inviate"?: number,"pec_uidvalidity"?: string | null,"wa_access_token"?: string | null
                   }
                   Update: {
-                    "callbell_api_token"?: string | null,"callbell_webhook_token"?: string | null,"office_id"?: string,"wa_access_token"?: string | null
+                    "callbell_api_token"?: string | null,"callbell_webhook_token"?: string | null,"office_id"?: string,"pec_password_cifrata"?: string | null,"pec_uid_arrivo"?: number,"pec_uid_inviate"?: number,"pec_uidvalidity"?: string | null,"wa_access_token"?: string | null
                   }
                   Relationships: [
                     {
@@ -403,41 +439,59 @@ isOneToOne: true
                   ]
                 },"offices": {
                   Row: {
-                    "ai_istruzioni": string,"ai_risposta_automatica": boolean,"attiva": boolean,"callbell_channel_uuid": string | null,"citta": string | null,"created_at": string,"email": string | null,"id": string,"indirizzo": string | null,"nome": string,"telefono": string | null,"wa_numero_visualizzato": string | null,"wa_phone_number_id": string | null,"wa_provider": string
+                    "ai_istruzioni": string,"ai_risposta_automatica": boolean,"attiva": boolean,"callbell_channel_uuid": string | null,"citta": string | null,"created_at": string,"email": string | null,"id": string,"indirizzo": string | null,"nome": string,"pec_errore": string | null,"pec_imap_host": string | null,"pec_indirizzo": string | null,"pec_leggi_dal": string | null,"pec_smtp_host": string | null,"pec_ultimo_controllo": string | null,"telefono": string | null,"wa_numero_visualizzato": string | null,"wa_phone_number_id": string | null,"wa_provider": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "ai_istruzioni"?: string,"ai_risposta_automatica"?: boolean,"attiva"?: boolean,"callbell_channel_uuid"?: string | null,"citta"?: string | null,"created_at"?: string,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"nome": string,"telefono"?: string | null,"wa_numero_visualizzato"?: string | null,"wa_phone_number_id"?: string | null,"wa_provider"?: string
+                    "ai_istruzioni"?: string,"ai_risposta_automatica"?: boolean,"attiva"?: boolean,"callbell_channel_uuid"?: string | null,"citta"?: string | null,"created_at"?: string,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"nome": string,"pec_errore"?: string | null,"pec_imap_host"?: string | null,"pec_indirizzo"?: string | null,"pec_leggi_dal"?: string | null,"pec_smtp_host"?: string | null,"pec_ultimo_controllo"?: string | null,"telefono"?: string | null,"wa_numero_visualizzato"?: string | null,"wa_phone_number_id"?: string | null,"wa_provider"?: string
                   }
                   Update: {
-                    "ai_istruzioni"?: string,"ai_risposta_automatica"?: boolean,"attiva"?: boolean,"callbell_channel_uuid"?: string | null,"citta"?: string | null,"created_at"?: string,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"nome"?: string,"telefono"?: string | null,"wa_numero_visualizzato"?: string | null,"wa_phone_number_id"?: string | null,"wa_provider"?: string
+                    "ai_istruzioni"?: string,"ai_risposta_automatica"?: boolean,"attiva"?: boolean,"callbell_channel_uuid"?: string | null,"citta"?: string | null,"created_at"?: string,"email"?: string | null,"id"?: string,"indirizzo"?: string | null,"nome"?: string,"pec_errore"?: string | null,"pec_imap_host"?: string | null,"pec_indirizzo"?: string | null,"pec_leggi_dal"?: string | null,"pec_smtp_host"?: string | null,"pec_ultimo_controllo"?: string | null,"telefono"?: string | null,"wa_numero_visualizzato"?: string | null,"wa_phone_number_id"?: string | null,"wa_provider"?: string
                   }
                   Relationships: [
                     
                   ]
                 },"opportunita": {
                   Row: {
-                    "id": string,"office_id": string,"client_id": string | null,"nominativo": string | null,"telefono": string | null,"servizio": string | null,"canale": string | null,"fase": Database["public"]['Enums']["fase_pipeline"],"fase_dal": string,"prossimo_contatto": string | null,"assegnato_a": string | null,"valore": number | null,"motivo_perso": string | null,"appointment_id": string | null,"case_id": string | null,"note": string | null,"origine": string,"chiusa_at": string | null,"created_by": string | null,"created_at": string,"updated_at": string
+                    "appointment_id": string | null,"assegnato_a": string | null,"canale": string | null,"case_id": string | null,"chiusa_at": string | null,"client_id": string | null,"created_at": string,"created_by": string | null,"fase": Database["public"]['Enums']["fase_pipeline"],"fase_dal": string,"id": string,"motivo_perso": string | null,"nominativo": string | null,"note": string | null,"office_id": string,"origine": string,"prossimo_contatto": string | null,"servizio": string | null,"telefono": string | null,"updated_at": string,"valore": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"office_id"?: string,"client_id"?: string | null,"nominativo"?: string | null,"telefono"?: string | null,"servizio"?: string | null,"canale"?: string | null,"fase"?: Database["public"]['Enums']["fase_pipeline"],"fase_dal"?: string,"prossimo_contatto"?: string | null,"assegnato_a"?: string | null,"valore"?: number | null,"motivo_perso"?: string | null,"appointment_id"?: string | null,"case_id"?: string | null,"note"?: string | null,"origine"?: string,"chiusa_at"?: string | null,"created_by"?: string | null,"created_at"?: string,"updated_at"?: string
+                    "appointment_id"?: string | null,"assegnato_a"?: string | null,"canale"?: string | null,"case_id"?: string | null,"chiusa_at"?: string | null,"client_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"fase"?: Database["public"]['Enums']["fase_pipeline"],"fase_dal"?: string,"id"?: string,"motivo_perso"?: string | null,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"origine"?: string,"prossimo_contatto"?: string | null,"servizio"?: string | null,"telefono"?: string | null,"updated_at"?: string,"valore"?: number | null
                   }
                   Update: {
-                    "id"?: string,"office_id"?: string,"client_id"?: string | null,"nominativo"?: string | null,"telefono"?: string | null,"servizio"?: string | null,"canale"?: string | null,"fase"?: Database["public"]['Enums']["fase_pipeline"],"fase_dal"?: string,"prossimo_contatto"?: string | null,"assegnato_a"?: string | null,"valore"?: number | null,"motivo_perso"?: string | null,"appointment_id"?: string | null,"case_id"?: string | null,"note"?: string | null,"origine"?: string,"chiusa_at"?: string | null,"created_by"?: string | null,"created_at"?: string,"updated_at"?: string
+                    "appointment_id"?: string | null,"assegnato_a"?: string | null,"canale"?: string | null,"case_id"?: string | null,"chiusa_at"?: string | null,"client_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"fase"?: Database["public"]['Enums']["fase_pipeline"],"fase_dal"?: string,"id"?: string,"motivo_perso"?: string | null,"nominativo"?: string | null,"note"?: string | null,"office_id"?: string,"origine"?: string,"prossimo_contatto"?: string | null,"servizio"?: string | null,"telefono"?: string | null,"updated_at"?: string,"valore"?: number | null
                   }
                   Relationships: [
                     {
-      foreignKeyName: "opportunita_client_id_fkey"
-      columns: ["client_id"]
+      foreignKeyName: "opportunita_appointment_id_fkey"
+      columns: ["appointment_id"]
 isOneToOne: false
-      referencedRelation: "clients"
+      referencedRelation: "appointments"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "opportunita_assegnato_a_fkey"
       columns: ["assegnato_a"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "scadenze_permessi"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "opportunita_created_by_fkey"
@@ -455,16 +509,36 @@ isOneToOne: false
                   ]
                 },"opportunita_storico": {
                   Row: {
-                    "id": number,"opportunita_id": string,"office_id": string,"da": Database["public"]['Enums']["fase_pipeline"] | null,"a": Database["public"]['Enums']["fase_pipeline"],"automatico": boolean,"user_id": string | null,"created_at": string
+                    "a": Database["public"]['Enums']["fase_pipeline"],"automatico": boolean,"created_at": string,"da": Database["public"]['Enums']["fase_pipeline"] | null,"id": number,"office_id": string,"opportunita_id": string,"user_id": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: number,"opportunita_id"?: string,"office_id"?: string,"da"?: Database["public"]['Enums']["fase_pipeline"] | null,"a"?: Database["public"]['Enums']["fase_pipeline"],"automatico"?: boolean,"user_id"?: string | null,"created_at"?: string
+                    "a": Database["public"]['Enums']["fase_pipeline"],"automatico"?: boolean,"created_at"?: string,"da"?: Database["public"]['Enums']["fase_pipeline"] | null,"id"?: number,"office_id": string,"opportunita_id": string,"user_id"?: string | null
                   }
                   Update: {
-                    "id"?: number,"opportunita_id"?: string,"office_id"?: string,"da"?: Database["public"]['Enums']["fase_pipeline"] | null,"a"?: Database["public"]['Enums']["fase_pipeline"],"automatico"?: boolean,"user_id"?: string | null,"created_at"?: string
+                    "a"?: Database["public"]['Enums']["fase_pipeline"],"automatico"?: boolean,"created_at"?: string,"da"?: Database["public"]['Enums']["fase_pipeline"] | null,"id"?: number,"office_id"?: string,"opportunita_id"?: string,"user_id"?: string | null
                   }
-                  Relationships: []
+                  Relationships: [
+                    {
+      foreignKeyName: "opportunita_storico_office_id_fkey"
+      columns: ["office_id"]
+isOneToOne: false
+      referencedRelation: "offices"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_storico_opportunita_id_fkey"
+      columns: ["opportunita_id"]
+isOneToOne: false
+      referencedRelation: "opportunita"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "opportunita_storico_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"payments": {
                   Row: {
                     "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
@@ -509,6 +583,88 @@ isOneToOne: false
       referencedColumns: ["id"]
     },{
       foreignKeyName: "payments_office_id_fkey"
+      columns: ["office_id"]
+isOneToOne: false
+      referencedRelation: "offices"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"pec_messaggi": {
+                  Row: {
+                    "ai_motivo": string | null,"ai_riassunto": string | null,"allegati": NonNullable<Json>,"case_id": string | null,"client_id": string | null,"created_at": string,"data": string,"destinatari": (string)[],"direzione": string,"id": string,"message_id": string,"mittente": string | null,"office_id": string,"oggetto": string | null,"riferimento": string | null,"smistamento": string,"sollecito_id": string | null,"storage_path": string | null,"testo": string | null,"tipo": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ai_motivo"?: string | null,"ai_riassunto"?: string | null,"allegati"?: NonNullable<Json>,"case_id"?: string | null,"client_id"?: string | null,"created_at"?: string,"data"?: string,"destinatari"?: (string)[],"direzione": string,"id"?: string,"message_id": string,"mittente"?: string | null,"office_id": string,"oggetto"?: string | null,"riferimento"?: string | null,"smistamento"?: string,"sollecito_id"?: string | null,"storage_path"?: string | null,"testo"?: string | null,"tipo": string
+                  }
+                  Update: {
+                    "ai_motivo"?: string | null,"ai_riassunto"?: string | null,"allegati"?: NonNullable<Json>,"case_id"?: string | null,"client_id"?: string | null,"created_at"?: string,"data"?: string,"destinatari"?: (string)[],"direzione"?: string,"id"?: string,"message_id"?: string,"mittente"?: string | null,"office_id"?: string,"oggetto"?: string | null,"riferimento"?: string | null,"smistamento"?: string,"sollecito_id"?: string | null,"storage_path"?: string | null,"testo"?: string | null,"tipo"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pec_messaggi_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_messaggi_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_messaggi_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "scadenze_permessi"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_messaggi_office_id_fkey"
+      columns: ["office_id"]
+isOneToOne: false
+      referencedRelation: "offices"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"pec_solleciti": {
+                  Row: {
+                    "allegati": (string)[],"attivo": boolean,"case_id": string | null,"client_id": string,"created_at": string,"created_by": string | null,"destinatario": string,"id": string,"intervallo_giorni": number,"invii": number,"modalita": string,"motivo_stop": string | null,"office_id": string,"oggetto": string,"prossimo_invio": string,"testo": string,"ultimo_invio": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "allegati"?: (string)[],"attivo"?: boolean,"case_id"?: string | null,"client_id": string,"created_at"?: string,"created_by"?: string | null,"destinatario": string,"id"?: string,"intervallo_giorni"?: number,"invii"?: number,"modalita"?: string,"motivo_stop"?: string | null,"office_id": string,"oggetto": string,"prossimo_invio": string,"testo": string,"ultimo_invio"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "allegati"?: (string)[],"attivo"?: boolean,"case_id"?: string | null,"client_id"?: string,"created_at"?: string,"created_by"?: string | null,"destinatario"?: string,"id"?: string,"intervallo_giorni"?: number,"invii"?: number,"modalita"?: string,"motivo_stop"?: string | null,"office_id"?: string,"oggetto"?: string,"prossimo_invio"?: string,"testo"?: string,"ultimo_invio"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "pec_solleciti_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_solleciti_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_solleciti_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "scadenze_permessi"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_solleciti_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "pec_solleciti_office_id_fkey"
       columns: ["office_id"]
 isOneToOne: false
       referencedRelation: "offices"
@@ -678,42 +834,6 @@ isOneToOne: false
             "aggiungi_etichette":
 { Args: { "dati": Json }; Returns: number
                            },
-"sposta_nota_pratica":
-{ Args: { "nota": string; "pratica": string | null }; Returns: undefined
-                           },
-"cestina_cliente":
-{ Args: { "cliente": string }; Returns: undefined
-                           },
-"cestina_pratica":
-{ Args: { "pratica": string }; Returns: undefined
-                           },
-"cestino_elenco":
-{ Args: Record<PropertyKey, never>; Returns: { "tipo": string; "id": string; "descrizione": string; "client_id": string; "cliente_nome": string; "eliminato_at": string; "eliminato_da_nome": string | null; "giorni_rimasti": number }[]
-                           },
-"cliente_nel_cestino":
-{ Args: { "cliente": string }; Returns: boolean
-                           },
-"pratica_nel_cestino":
-{ Args: { "pratica": string }; Returns: boolean
-                           },
-"ripristina_cliente":
-{ Args: { "cliente": string }; Returns: undefined
-                           },
-"ripristina_pratica":
-{ Args: { "pratica": string }; Returns: undefined
-                           },
-"cestina_documento":
-{ Args: { "documento": string }; Returns: undefined
-                           },
-"documenti_cestino":
-{ Args: { "cliente"?: string }; Returns: { "id": string; "nome": string; "client_id": string; "cliente_nome": string; "dimensione": number | null; "eliminato_at": string; "eliminato_da_nome": string | null; "giorni_rimasti": number }[]
-                           },
-"file_registrato":
-{ Args: { "percorso": string }; Returns: boolean
-                           },
-"ripristina_documento":
-{ Args: { "documento": string }; Returns: undefined
-                           },
 "can_access_office":
 { Args: { "target": string }; Returns: boolean
                            },
@@ -734,6 +854,8 @@ isOneToOne: false
 "created_at": string,
 "created_by": string | null,
 "data_nascita": string | null,
+"eliminato_at": string | null,
+"eliminato_da": string | null,
 "email": string | null,
 "id": string,
 "indirizzo": string | null,
@@ -761,23 +883,72 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"cestina_cliente":
+{ Args: { "cliente": string }; Returns: undefined
+                           },
+"cestina_documento":
+{ Args: { "documento": string }; Returns: undefined
+                           },
+"cestina_pratica":
+{ Args: { "pratica": string }; Returns: undefined
+                           },
+"cestino_elenco":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "client_id": string,"cliente_nome": string,"descrizione": string,"eliminato_at": string,"eliminato_da_nome": string,"giorni_rimasti": number,"id": string,"tipo": string
+            }[]
+                           },
+"cliente_nel_cestino":
+{ Args: { "cliente": string }; Returns: boolean
+                           },
 "current_office_id":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
 "current_ruolo":
 { Args: Record<PropertyKey, never>; Returns: Database["public"]['Enums']["ruolo_utente"]
                            },
+"documenti_cestino":
+{ Args: { "cliente"?: string }; Returns: {
+              "client_id": string,"cliente_nome": string,"dimensione": number,"eliminato_at": string,"eliminato_da_nome": string,"giorni_rimasti": number,"id": string,"nome": string
+            }[]
+                           },
+"file_registrato":
+{ Args: { "percorso": string }; Returns: boolean
+                           },
+"id_clienti_cestino":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
+"id_pratiche_cestino":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
+                           },
 "is_admin_rete":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"pratica_nel_cestino":
+{ Args: { "pratica": string }; Returns: boolean
+                           },
 "puo_gestire_modello":
 { Args: { "target": string }; Returns: boolean
+                           },
+"ripristina_cliente":
+{ Args: { "cliente": string }; Returns: undefined
+                           },
+"ripristina_documento":
+{ Args: { "documento": string }; Returns: undefined
+                           },
+"ripristina_pratica":
+{ Args: { "pratica": string }; Returns: undefined
                            },
 "show_limit":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "show_trgm":
 { Args: { "": string }; Returns: (string)[]
+                           },
+"sposta_nota_pratica":
+{ Args: { "nota": string,"pratica": string }; Returns: undefined
+                           },
+"uffici_accessibili":
+{ Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
 "unaccent":
 { Args: { "": string }; Returns: string
@@ -904,7 +1075,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "direzione_msg": ["in", "out"],"metodo_pagamento": ["contanti", "pos", "bonifico", "assegno", "altro"],"origine_nota": ["manuale", "whatsapp", "ai", "sistema"],"priorita": ["bassa", "normale", "alta"],"ruolo_utente": ["admin_rete", "titolare", "operatore"],"stato_appuntamento": ["programmato", "confermato", "completato", "annullato", "non_presentato"],"stato_attivita": ["da_fare", "fatto"],"stato_pratica": ["aperta", "in_attesa_documenti", "presentata", "in_lavorazione", "conclusa_positiva", "conclusa_negativa", "archiviata"]
+            "direzione_msg": ["in", "out"],"fase_pipeline": ["nuovo", "da_richiamare", "consulenza_fissata", "consulenza_fatta", "pratica_aperta", "perso"],"metodo_pagamento": ["contanti", "pos", "bonifico", "assegno", "altro"],"origine_nota": ["manuale", "whatsapp", "ai", "sistema"],"priorita": ["bassa", "normale", "alta"],"ruolo_utente": ["admin_rete", "titolare", "operatore"],"stato_appuntamento": ["programmato", "confermato", "completato", "annullato", "non_presentato"],"stato_attivita": ["da_fare", "fatto"],"stato_pratica": ["aperta", "in_attesa_documenti", "presentata", "in_lavorazione", "conclusa_positiva", "conclusa_negativa", "archiviata"]
           }
         }
 } as const

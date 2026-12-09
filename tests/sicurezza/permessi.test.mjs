@@ -286,3 +286,47 @@ describe("10. operazioni consentite (non devono essere bloccate)", () => {
   });
   test("il titolare di una sede non può creare sedi", async () => assert.ok(conErrore(await d.tor.c.from("offices").insert({ nome: "Abusiva" }).select("id"))));
 });
+
+describe("11. PEC", () => {
+  before(async () => {
+    const m = d.milano;
+    await admin.from("office_secrets").upsert({ office_id: m, pec_password_cifrata: "v1.CIFRATA" });
+    d.pecPath = `${m}/prova.eml`;
+    await admin.storage.from("pec").upload(d.pecPath, new Blob(["From: x"]), { contentType: "message/rfc822" });
+    d.pec = (
+      await admin
+        .from("pec_messaggi")
+        .insert({ office_id: m, direzione: "in", tipo: "posta-certificata", message_id: "sic-1@pec.test", oggetto: "Riservata", storage_path: d.pecPath, client_id: d.cli })
+        .select("id")
+        .single()
+    ).data.id;
+    d.sollecito = (
+      await admin.from("pec_solleciti").insert({ office_id: m, client_id: d.cli, destinatario: "ufficio@pec.test", oggetto: "Sollecito", testo: "x", prossimo_invio: "2030-01-01" }).select("id").single()
+    ).data.id;
+  });
+  const anon = nuovo();
+  test("chi non ha fatto l'accesso non legge le PEC", async () => assert.ok(bloccato(await anon.from("pec_messaggi").select("*"))));
+  test("l'altra sede non legge le PEC", async () => assert.ok(bloccato(await d.tor.c.from("pec_messaggi").select("*").eq("office_id", d.milano))));
+  test("l'altra sede non legge i solleciti", async () => assert.ok(bloccato(await d.tor.c.from("pec_solleciti").select("*").eq("office_id", d.milano))));
+  test("l'altra sede non modifica i solleciti", async () => assert.ok(bloccato(await d.tor.c.from("pec_solleciti").update({ destinatario: "hack@x.it" }).eq("id", d.sollecito).select())));
+  test("l'altra sede non crea solleciti sui clienti della sede", async () =>
+    assert.ok(conErrore(await d.tor.c.from("pec_solleciti").insert({ office_id: d.torino, client_id: d.cli, destinatario: "a@b.it", oggetto: "x", testo: "x", prossimo_invio: "2030-01-01" }))));
+  test("l'operatore non collega una PEC a un cliente a mano sul database (lo fa il server, con i controlli)", async () =>
+    assert.ok(conErrore(await d.op2.c.from("pec_messaggi").update({ client_id: null }).eq("id", d.pec))));
+  test("l'altra sede non si assegna le PEC", async () => assert.ok(bloccato(await d.tor.c.from("pec_messaggi").update({ smistamento: "ignorata" }).eq("id", d.pec).select())));
+  test("nessuno legge la password PEC, nemmeno la sede centrale", async () => {
+    for (const c of [d.adm, d.op2.c, d.tor.c]) assert.ok(bloccato(await c.from("office_secrets").select("pec_password_cifrata")));
+  });
+  test("nessuno scarica dal bucket delle PEC direttamente", async () => {
+    for (const c of [anon, d.op2.c, d.tor.c]) assert.ok(conErrore(await c.storage.from("pec").download(d.pecPath)));
+  });
+  test("l'operatore non riscrive il testo di una PEC (vale come prova)", async () => assert.ok(conErrore(await d.op2.c.from("pec_messaggi").update({ testo: "falso" }).eq("id", d.pec))));
+  test("l'operatore non inventa PEC", async () => assert.ok(conErrore(await d.op2.c.from("pec_messaggi").insert({ office_id: d.milano, direzione: "in", tipo: "posta-certificata", message_id: "falsa@x" }))));
+  test("l'operatore non cambia contatori e date dei solleciti", async () => assert.ok(conErrore(await d.op2.c.from("pec_solleciti").update({ invii: 99 }).eq("id", d.sollecito))));
+  test("l'operatore assegna una PEC (consentito)", async () => assert.ok(!bloccato(await d.op2.c.from("pec_messaggi").update({ smistamento: "smistata" }).eq("id", d.pec).select("id"))));
+  test("l'operatore programma un sollecito (consentito)", async () => {
+    const r = await d.op2.c.from("pec_solleciti").insert({ office_id: "00000000-0000-0000-0000-000000000000", client_id: d.cli, destinatario: "a@pec.it", oggetto: "x", testo: "x", prossimo_invio: "2030-01-01" }).select("office_id").single();
+    assert.ok(!r.error, r.error?.message);
+    assert.equal(r.data.office_id, d.milano);
+  });
+});

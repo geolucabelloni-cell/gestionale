@@ -16,6 +16,7 @@ import { PagamentiPratica, IncassiSenzaPratica, TotaliPagamenti } from "@/compon
 import { AzioniPratica, COLORI_STATO, NuovaPratica } from "@/components/cliente/pratiche";
 import { AppuntamentiCliente } from "@/components/agenda/appuntamenti-cliente";
 import { ListaAttivita } from "@/components/attivita/lista-attivita";
+import { PecPratica } from "@/components/pec/pec-pratica";
 
 const SEZIONI = [
   { id: "diario", label: "Diario" },
@@ -23,6 +24,7 @@ const SEZIONI = [
   { id: "agenda", label: "Agenda" },
   { id: "pagamenti", label: "Pagamenti" },
   { id: "checklist", label: "Checklist" },
+  { id: "pec", label: "PEC" },
 ] as const;
 type Sezione = (typeof SEZIONI)[number]["id"];
 const CHIUSE = ["conclusa_positiva", "conclusa_negativa", "archiviata"];
@@ -48,33 +50,45 @@ export async function SchedaPraticheCliente({
 }) {
   const supabase = await createClient();
   const clientId = cliente.id;
-  const [{ data: pratiche }, { data: note }, { data: documenti }, { data: cartelle }, { data: voci }, { data: incassi }, { data: appt }, attivita, operatori, modelli] =
-    await Promise.all([
-      supabase.from("cases").select("*").eq("client_id", clientId).order("data_apertura", { ascending: false }),
-      supabase
-        .from("client_notes")
-        .select("id, numero, data_visita, testo, origine, rettifica_di, created_at, case_id, profiles(nome_completo)")
-        .eq("client_id", clientId)
-        .order("data_visita", { ascending: true })
-        .order("numero", { ascending: true }),
-      supabase
-        .from("documents")
-        .select("id, nome, folder_id, mime_type, dimensione, origine, ai_riepilogo, ai_tipo_documento, created_at, case_id")
-        .eq("client_id", clientId)
-        .order("created_at", { ascending: false }),
-      supabase.from("folders").select("id, nome, parent_id").eq("client_id", clientId).order("nome"),
-      supabase.from("case_checklist").select("id, case_id, voce, fatto, document_id, cases!inner(client_id)").eq("cases.client_id", clientId).order("ordine"),
-      supabase
-        .from("payments")
-        .select("id, data, importo, metodo, descrizione, case_id, numero_ricevuta, anno, annullato, annullato_motivo, profiles!payments_incassato_da_fkey(nome_completo)")
-        .eq("client_id", clientId)
-        .order("data", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase.from("appointments").select(SELECT_APPUNTAMENTO).eq("client_id", clientId).order("inizio"),
-      caricaAttivita(supabase, { clientId, conCompletate: true }),
-      operatoriVisibili(supabase),
-      caricaModelliDocumento(supabase, cliente.office_id),
-    ]);
+  const [
+    { data: pratiche },
+    { data: note },
+    { data: documenti },
+    { data: cartelle },
+    { data: voci },
+    { data: incassi },
+    { data: appt },
+    attivita,
+    operatori,
+    modelli,
+  ] = await Promise.all([
+    supabase.from("cases").select("*").eq("client_id", clientId).order("data_apertura", { ascending: false }),
+    supabase
+      .from("client_notes")
+      .select("id, numero, data_visita, testo, origine, rettifica_di, created_at, case_id, profiles(nome_completo)")
+      .eq("client_id", clientId)
+      .order("data_visita", { ascending: true })
+      .order("numero", { ascending: true }),
+    supabase
+      .from("documents")
+      .select("id, nome, folder_id, mime_type, dimensione, origine, ai_riepilogo, ai_tipo_documento, created_at, case_id")
+      .eq("client_id", clientId)
+      .order("created_at", { ascending: false }),
+    supabase.from("folders").select("id, nome, parent_id").eq("client_id", clientId).order("nome"),
+    supabase.from("case_checklist").select("id, case_id, voce, fatto, document_id, cases!inner(client_id)").eq("cases.client_id", clientId).order("ordine"),
+    supabase
+      .from("payments")
+      .select(
+        "id, data, importo, metodo, descrizione, case_id, numero_ricevuta, anno, annullato, annullato_motivo, profiles!payments_incassato_da_fkey(nome_completo)",
+      )
+      .eq("client_id", clientId)
+      .order("data", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase.from("appointments").select(SELECT_APPUNTAMENTO).eq("client_id", clientId).order("inizio"),
+    caricaAttivita(supabase, { clientId, conCompletate: true }),
+    operatoriVisibili(supabase),
+    caricaModelliDocumento(supabase, cliente.office_id),
+  ]);
 
   const oggi = oggiRoma();
   const tutte = pratiche ?? [];
@@ -101,25 +115,27 @@ export async function SchedaPraticheCliente({
         ? praticaRichiesta
         : (piuRecente?.id ?? ordinate[0]?.id ?? GENERALE);
   const sezione: Sezione = SEZIONI.some((s) => s.id === sezioneRichiesta) ? (sezioneRichiesta as Sezione) : "diario";
-  const link = (pratica: string | null, sez?: Sezione) => `/clienti/${clientId}?tab=pratiche&pratica=${pratica ?? "nessuna"}${sez && sez !== "diario" ? `&sez=${sez}` : ""}`;
+  const link = (pratica: string | null, sez?: Sezione) =>
+    `/clienti/${clientId}?tab=pratiche&pratica=${pratica ?? "nessuna"}${sez && sez !== "diario" ? `&sez=${sez}` : ""}`;
 
   const prossimo = (caseId: string | null) => appuntamenti.find((a) => (a.case_id ?? null) === caseId && a.data >= oggi && a.stato !== "annullato");
 
   // sezioni della pratica aperta (o di «Generale»)
   const contenuto = (caseId: string | null, nome: string) => {
-    const sez: Sezione = caseId ? sezione : sezione === "agenda" ? "agenda" : "diario";
+    const sez: Sezione = caseId ? sezione : sezione === "agenda" || sezione === "pec" ? sezione : "diario";
     const docs = (documenti ?? []).filter((d) => d.case_id === caseId);
     return (
       <>
         <nav className="mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-100">
-          {SEZIONI.filter((s) => caseId || s.id === "diario" || s.id === "agenda").map((s) => {
+          {SEZIONI.filter((s) => caseId || s.id === "diario" || s.id === "agenda" || s.id === "pec").map((s) => {
             const conta =
               s.id === "diario"
                 ? listaNote.filter((n) => n.case_id === caseId).length
                 : s.id === "documenti"
                   ? docs.length
                   : s.id === "agenda"
-                    ? appuntamenti.filter((a) => (a.case_id ?? null) === caseId && a.data >= oggi).length + attivita.filter((a) => (a.case_id ?? null) === caseId && a.stato === "da_fare").length
+                    ? appuntamenti.filter((a) => (a.case_id ?? null) === caseId && a.data >= oggi).length +
+                      attivita.filter((a) => (a.case_id ?? null) === caseId && a.stato === "da_fare").length
                     : null;
             const checklist = s.id === "checklist" ? (voci ?? []).filter((v) => v.case_id === caseId) : null;
             return (
@@ -151,11 +167,26 @@ export async function SchedaPraticheCliente({
           />
         )}
         {sez === "documenti" && caseId && (
-          <Archivio clientId={clientId} officeId={cliente.office_id} cartelle={cartelle ?? []} documenti={docs} cestino={[]} aiAttiva={aiDisponibile()} caseId={caseId} pratiche={elenco} />
+          <Archivio
+            clientId={clientId}
+            officeId={cliente.office_id}
+            cartelle={cartelle ?? []}
+            documenti={docs}
+            cestino={[]}
+            aiAttiva={aiDisponibile()}
+            caseId={caseId}
+            pratiche={elenco}
+          />
         )}
         {sez === "agenda" && (
           <div className="space-y-6">
-            <AppuntamentiCliente cliente={cliente} appuntamenti={appuntamenti.filter((a) => (a.case_id ?? null) === caseId)} operatori={operatori} oggi={oggi} praticaFissa={caseId} />
+            <AppuntamentiCliente
+              cliente={cliente}
+              appuntamenti={appuntamenti.filter((a) => (a.case_id ?? null) === caseId)}
+              operatori={operatori}
+              oggi={oggi}
+              praticaFissa={caseId}
+            />
             <div className="space-y-3">
               <h3 className="font-semibold">Attività e scadenze</h3>
               <ListaAttivita
@@ -170,8 +201,16 @@ export async function SchedaPraticheCliente({
           </div>
         )}
         {sez === "pagamenti" && caseId && (
-          <PagamentiPratica clientId={clientId} pratica={perPagamenti.find((x) => x.id === caseId)!} pratiche={perPagamenti} incassi={listaIncassi} puoAnnullare={puoAnnullare} oggi={oggi} />
+          <PagamentiPratica
+            clientId={clientId}
+            pratica={perPagamenti.find((x) => x.id === caseId)!}
+            pratiche={perPagamenti}
+            incassi={listaIncassi}
+            puoAnnullare={puoAnnullare}
+            oggi={oggi}
+          />
         )}
+        {sez === "pec" && <PecPratica cliente={cliente} caseId={caseId} nomePratica={nome} documenti={docs.map((d) => ({ id: d.id, nome: d.nome }))} />}
         {sez === "checklist" && caseId && (
           <ChecklistPratica
             caseId={caseId}
@@ -193,7 +232,9 @@ export async function SchedaPraticheCliente({
         <NuovaPratica clientId={clientId} />
       </div>
 
-      {ordinate.length === 0 && <p className="card px-4 py-6 text-center text-sm text-slate-500">Nessuna pratica: le note e gli impegni stanno in «Generale» qui sotto.</p>}
+      {ordinate.length === 0 && (
+        <p className="card px-4 py-6 text-center text-sm text-slate-500">Nessuna pratica: le note e gli impegni stanno in «Generale» qui sotto.</p>
+      )}
 
       {ordinate.map((p) => {
         const isAperta = aperta === p.id;
@@ -221,7 +262,9 @@ export async function SchedaPraticheCliente({
                     </span>
                   </span>
                 )}
-                {compenso > 0 && <span className={residuo > 0 ? "font-medium text-red-600" : "text-green-700"}>{residuo > 0 ? `mancano ${euro(residuo)}` : "saldata"}</span>}
+                {compenso > 0 && (
+                  <span className={residuo > 0 ? "font-medium text-red-600" : "text-green-700"}>{residuo > 0 ? `mancano ${euro(residuo)}` : "saldata"}</span>
+                )}
                 {pross && (
                   <span>
                     Prossimo: {data(pross.data)} {pross.titolo}
@@ -266,11 +309,7 @@ export async function SchedaPraticheCliente({
             {ultimaNota(null) && ` · ultima ${data(ultimaNota(null))}`}
           </span>
         </div>
-        {aperta === GENERALE && (
-          <div className="border-t border-slate-100 px-4 pt-2 pb-4">
-            {contenuto(null, "Generale")}
-          </div>
-        )}
+        {aperta === GENERALE && <div className="border-t border-slate-100 px-4 pt-2 pb-4">{contenuto(null, "Generale")}</div>}
       </section>
 
       <IncassiSenzaPratica clientId={clientId} pratiche={perPagamenti} incassi={listaIncassi} puoAnnullare={puoAnnullare} oggi={oggi} />
