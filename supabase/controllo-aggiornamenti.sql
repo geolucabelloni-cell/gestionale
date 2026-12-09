@@ -19,7 +19,8 @@ with c(n, nome, fatto) as (values
   (15, 'aggiornamento-15-velocita.sql',                 to_regprocedure('public.uffici_accessibili()') is not null
                                                           and not exists (select 1 from pg_policies where schemaname = 'public'
                                                             and (qual like '%can_access_office%' or with_check like '%can_access_office%'))),
-  (16, 'aggiornamento-16-pratiche.sql',                 exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'client_notes' and column_name = 'case_id'))
+  (16, 'aggiornamento-16-pratiche.sql',                 exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'client_notes' and column_name = 'case_id')),
+  (17, 'aggiornamento-17-correzione-sedi.sql',          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'offices' and policyname = 'offices_select' and qual like '%is_admin_rete%'))
 )
 select n as numero, nome as file, case when fatto then 'fatto' else '>>> DA FARE <<<' end as stato
 from c order by n;

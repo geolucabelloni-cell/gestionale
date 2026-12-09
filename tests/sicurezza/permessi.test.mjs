@@ -277,3 +277,12 @@ describe("9. pipeline dei contatti", () => {
     assert.equal(st[1].user_id, d.op2.id);
   });
 });
+
+describe("10. operazioni consentite (non devono essere bloccate)", () => {
+  test("la sede centrale crea una nuova sede e la rilegge subito", async () => {
+    const r = await d.adm.from("offices").insert({ nome: "Sede creata dalla rete" }).select("id").single();
+    assert.ok(!r.error, r.error?.message);
+    await admin.from("offices").delete().eq("id", r.data.id);
+  });
+  test("il titolare di una sede non può creare sedi", async () => assert.ok(conErrore(await d.tor.c.from("offices").insert({ nome: "Abusiva" }).select("id"))));
+});
