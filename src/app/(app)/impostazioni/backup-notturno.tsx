@@ -8,7 +8,7 @@ import type { StatoBackup } from "@/lib/backup-notturno";
 const quando = (iso: string) => new Date(iso).toLocaleString("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" });
 
 /** Stato della copia notturna di dati e documenti nello spazio "backup" di Supabase. */
-export function BackupNotturno({ stato: iniziale }: { stato: StatoBackup | null }) {
+export function BackupNotturno({ stato: iniziale, cronAttivo = true }: { stato: StatoBackup | null; cronAttivo?: boolean }) {
   const [stato, setStato] = useState(iniziale);
   const [inCorso, avvia] = useTransition();
   const problema = !!stato && (!!stato.messaggio || stato.errori > 0);
@@ -18,6 +18,11 @@ export function BackupNotturno({ stato: iniziale }: { stato: StatoBackup | null 
         {problema ? <ShieldAlert size={16} className="text-red-600" /> : <ShieldCheck size={16} className="text-green-600" />}
         Copia automatica notturna (dentro Supabase)
       </div>
+      {!cronAttivo && (
+        <p className="rounded bg-red-100 px-2 py-1 text-red-800">
+          La copia notturna automatica è ferma: su Vercel manca la variabile <b>CRON_SECRET</b>. Nel frattempo puoi usare «Esegui ora».
+        </p>
+      )}
       {!stato ? (
         <p className="text-slate-600">Non ancora eseguita: parte da sola ogni notte, oppure avviala ora.</p>
       ) : (

@@ -8,6 +8,7 @@ import { FormSede, FormUtente, AzioniUtente } from "./forms";
 import { Avanzate } from "./avanzate";
 import { importazioneAttiva } from "@/lib/impostazioni";
 import { BackupNotturno } from "./backup-notturno";
+import { cronConfigurato } from "@/lib/cron";
 import type { StatoBackup } from "@/lib/backup-notturno";
 
 // «Esegui ora» del backup notturno può durare fino a 4 minuti
@@ -42,7 +43,7 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
 
       <section className="card space-y-3 p-5">
         <h2 className="font-semibold">Backup dei dati</h2>
-        {p.ruolo === "admin_rete" && <BackupNotturno stato={(statoBackup?.valore as unknown as StatoBackup) ?? null} />}
+        {p.ruolo === "admin_rete" && <BackupNotturno stato={(statoBackup?.valore as unknown as StatoBackup) ?? null} cronAttivo={cronConfigurato()} />}
         <p className="text-sm text-slate-600">
           Oltre alla copia automatica, puoi scaricare quando vuoi tutti i dati (clienti, diario, pratiche, agenda, attività, WhatsApp) in un file ZIP che si apre con Excel. I
           file dei documenti non sono inclusi. Utile da conservare anche fuori da Supabase, ad esempio su un disco esterno.

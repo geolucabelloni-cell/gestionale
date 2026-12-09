@@ -1,17 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { controllaCron } from "@/lib/cron";
 import { svuotaCestino } from "@/lib/cestino";
 
 export const maxDuration = 300;
 
 /**
  * Chiamata ogni notte da Vercel (vedi vercel.json): cancella clienti, pratiche e documenti nel cestino da più di 30 giorni.
- * Se è impostata la variabile CRON_SECRET, Vercel la invia e qui viene verificata.
- * Anche senza, chiamarla non fa danni: tocca solo ciò che è già scaduto nel cestino.
+ * Protetta da CRON_SECRET (vedi lib/cron.ts).
  */
 export async function GET(req: NextRequest) {
-  const segreto = process.env.CRON_SECRET;
-  if (segreto && req.headers.get("authorization") !== `Bearer ${segreto}`) return new NextResponse("Non autorizzato", { status: 401 });
+  const rifiuto = controllaCron(req);
+  if (rifiuto) return rifiuto;
   try {
     return NextResponse.json(await svuotaCestino(createAdminClient()));
   } catch (e) {
