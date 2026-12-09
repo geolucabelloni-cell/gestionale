@@ -46,17 +46,17 @@ test("cliente e pratica nel cestino: spariscono, si ripristinano, dopo 30 giorni
   await db.from("documents").insert({ client_id: id, office_id: cli!.office_id, nome: "Passaporto.pdf", storage_path: percorso });
   await accedi(page);
 
-  // pratica
-  await page.goto(`/clienti/${id}?tab=pratiche`);
+  // pratica (aperta direttamente: la scheda si aprirebbe su «Generale», dove c'è la nota più recente)
+  await page.goto(`/clienti/${id}?tab=pratiche&pratica=${pratica!.id}`);
   page.once("dialog", (d) => d.accept());
   await page.getByTitle("Elimina pratica").click();
-  await expect(page.locator("span.font-medium", { hasText: /^Ricongiungimento familiare$/ }).filter({ visible: true })).toBeHidden();
+  await expect(page.getByRole("region", { name: "Pratica Ricongiungimento familiare" })).toBeHidden();
   await page.goto("/cestino");
   const rigaPratica = page.locator("div.flex", { hasText: "Ricongiungimento familiare" }).last();
   await rigaPratica.getByRole("button", { name: "Ripristina" }).click();
-  await expect(page.locator("span.font-medium", { hasText: /^Ricongiungimento familiare$/ }).filter({ visible: true })).toBeHidden();
+  await expect(page.getByRole("region", { name: "Pratica Ricongiungimento familiare" })).toBeHidden();
   await page.goto(`/clienti/${id}?tab=pratiche`);
-  await expect(page.locator("span.font-medium", { hasText: /^Ricongiungimento familiare$/ }).filter({ visible: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Pratica Ricongiungimento familiare" })).toBeVisible();
 
   // cliente
   await page.goto(`/clienti/${id}`);

@@ -188,10 +188,31 @@ export async function aggiungiNota(_: Esito, f: FormData): Promise<Esito> {
     testo: t,
     data_visita: testo(f, "data_visita") ?? oggiISO(),
     rettifica_di: testo(f, "rettifica_di"),
+    case_id: testo(f, "case_id"),
   }).select("id").single();
   if (error) return { errore: "Nota non salvata: " + error.message };
   revalidatePath(`/clienti/${clientId}`);
   return { ok: "Nota aggiunta", id: nuova.id };
+}
+
+/** Collega una nota a un'altra pratica (o a «Generale» con null). Il testo della nota non cambia. */
+export async function spostaNota(noteId: string, caseId: string | null, clientId: string) {
+  await richiediProfilo();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("sposta_nota_pratica", { nota: noteId, pratica: caseId as string });
+  if (error) return { errore: "Spostamento non riuscito" };
+  revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Nota spostata" };
+}
+
+/** Collega un documento a una pratica (o ai documenti personali con null). */
+export async function spostaDocumentoPratica(documentId: string, caseId: string | null, clientId: string) {
+  await richiediProfilo();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("documents").update({ case_id: caseId }).eq("id", documentId).select("id");
+  if (error || !data?.length) return { errore: "Spostamento non riuscito" };
+  revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Documento spostato" };
 }
 
 export async function eliminaNota(noteId: string, clientId: string) {
@@ -225,6 +246,7 @@ export async function salvaPratica(_: Esito, f: FormData): Promise<Esito> {
   const tipo = testo(f, "tipo");
   if (!tipo) return { errore: "Indica il tipo di pratica" };
   const dati = { ...datiPratica(f), tipo };
+  let nuovaId: string | undefined;
   if (id) {
     const r = await aggiornaConVersione({ db: supabase, tabella: "cases", id, dati, f, calcolaOriginale: datiPratica, etichette: ETICHETTE_PRATICA });
     if (r.errore) return { errore: r.errore, conflitto: r.conflitto };
@@ -233,9 +255,10 @@ export async function salvaPratica(_: Esito, f: FormData): Promise<Esito> {
     if (error) return { errore: error.message };
     // checklist documenti predefinita per questo tipo di pratica
     await applicaChecklistPredefinita(supabase, nuova.id, tipo);
+    nuovaId = nuova.id;
   }
   revalidatePath(`/clienti/${clientId}`);
-  return { ok: "Pratica salvata" };
+  return { ok: "Pratica salvata", id: nuovaId };
 }
 
 /** Sposta la pratica nel cestino: resta recuperabile per 30 giorni. */
@@ -296,6 +319,7 @@ export async function eliminaCartella(id: string, clientId: string) {
 
 export async function registraDocumento(input: {
   clientId: string;
+  caseId?: string | null;
   folderId: string | null;
   nome: string;
   storagePath: string;
@@ -309,6 +333,7 @@ export async function registraDocumento(input: {
     .from("documents")
     .insert({
       client_id: input.clientId,
+      case_id: input.caseId ?? null,
       office_id: DA_TRIGGER,
       folder_id: input.folderId,
       nome: input.nome,

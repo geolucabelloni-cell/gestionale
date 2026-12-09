@@ -61,6 +61,9 @@ test("anagrafica, diario, archivio, pratica con checklist e documenti PDF", asyn
   await page.fill("input[name=tipo]", "Rinnovo permesso di soggiorno");
   await page.fill("input[name=riferimento_esterno]", "MI-2030-1");
   await page.click("button:has-text('Salva pratica')");
+  // la pratica nuova si apre da sola; la checklist è una delle sue sezioni
+  await expect(page.getByRole("region", { name: "Pratica Rinnovo permesso di soggiorno" })).toBeVisible();
+  await page.getByRole("link", { name: /^Checklist/ }).click();
   await expect(page.getByText("0 di 10 consegnati")).toBeVisible();
   await page.getByRole("button", { name: /^Codice fiscale: mancante/ }).click();
   await expect(page.getByText("1 di 10 consegnati")).toBeVisible();

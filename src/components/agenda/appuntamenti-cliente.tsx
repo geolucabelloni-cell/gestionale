@@ -11,11 +11,14 @@ export function AppuntamentiCliente({
   appuntamenti,
   operatori,
   oggi,
+  praticaFissa,
 }: {
   cliente: { id: string; nome: string; cognome: string };
   appuntamenti: ApptVista[];
   operatori: { id: string; nome: string }[];
   oggi: string;
+  /** pratica a cui collegare gli appuntamenti nuovi (dentro la scheda della pratica) */
+  praticaFissa?: string | null;
 }) {
   const [modifica, setModifica] = useState<Partial<Appuntamento> | null>(null);
   const futuri = appuntamenti.filter((a) => a.data >= oggi);
@@ -39,7 +42,7 @@ export function AppuntamentiCliente({
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Appuntamenti</h2>
-        <button className="btn-primary" onClick={() => setModifica({ data: oggi, ora: "09:00", durata: 30, cliente })}>
+        <button className="btn-primary" onClick={() => setModifica({ data: oggi, ora: "09:00", durata: 30, cliente, case_id: praticaFissa ?? null })}>
           <CalendarPlus size={16} /> Nuovo appuntamento
         </button>
       </div>

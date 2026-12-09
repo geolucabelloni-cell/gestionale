@@ -31,6 +31,7 @@ export async function salvaAttivita(_: Esito, f: FormData): Promise<Esito> {
     priorita: (t(f, "priorita") ?? "normale") as Priorita,
     assegnato_a: t(f, "assegnato_a"),
     client_id: t(f, "client_id"),
+    case_id: t(f, "client_id") ? t(f, "case_id") : null,
   };
   const { error } = id
     ? await supabase.from("tasks").update(dati).eq("id", id)

@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { inviaSenzaReset } from "@/lib/form";
 import { MessageCircle, Sparkles, Trash2, CornerDownRight, ListTodo } from "lucide-react";
-import { aggiungiNota, eliminaNota } from "@/app/(app)/clienti/actions";
+import { aggiungiNota, eliminaNota, spostaNota } from "@/app/(app)/clienti/actions";
 import { aiSuggerisciDaNota } from "@/app/(app)/agente/actions";
 import { Suggerimenti } from "@/components/agente/suggerimenti";
 import type { AttivitaEstratte } from "@/lib/ai/claude";
@@ -20,7 +20,25 @@ type Nota = {
   autore: string | null;
 };
 
-export function Diario({ clientId, note, puoEliminare, aiAttiva }: { clientId: string; note: Nota[]; puoEliminare: boolean; aiAttiva: boolean }) {
+export function Diario({
+  clientId,
+  note,
+  puoEliminare,
+  aiAttiva,
+  caseId = null,
+  nomePratica,
+  pratiche = [],
+}: {
+  clientId: string;
+  note: Nota[];
+  puoEliminare: boolean;
+  aiAttiva: boolean;
+  /** pratica a cui appartiene questo diario (null = «Generale») */
+  caseId?: string | null;
+  nomePratica?: string;
+  /** pratiche del cliente, per spostare una nota scritta nel posto sbagliato */
+  pratiche?: { id: string; tipo: string }[];
+}) {
   const [rettifica, setRettifica] = useState<Nota | null>(null);
   const [, avvia] = useTransition();
   const [suggerimenti, setSuggerimenti] = useState<AttivitaEstratte | null>(null);
@@ -65,7 +83,7 @@ export function Diario({ clientId, note, puoEliminare, aiAttiva }: { clientId: s
   return (
     <div className="space-y-4">
 
-      {note.length === 0 && <p className="py-6 text-center text-slate-500">Nessuna nota nel diario: scrivi la prima qui sotto.</p>}
+      {note.length === 0 && <p className="py-6 text-center text-slate-500">Nessuna nota: scrivi la prima qui sotto.</p>}
 
       {note.length > 0 && (
         <div className="card divide-y divide-slate-100 overflow-hidden">
@@ -113,6 +131,28 @@ export function Diario({ clientId, note, puoEliminare, aiAttiva }: { clientId: s
                       <button className="hover:text-brand-600" onClick={() => scriviRettifica(n)} title="Aggiungi una rettifica">
                         Rettifica
                       </button>
+                      {pratiche.length > 0 && (
+                        <select
+                          className="max-w-28 rounded border-0 bg-transparent p-0 text-xs text-slate-400 hover:text-brand-600"
+                          value=""
+                          aria-label={`Sposta la nota n. ${n.numero}`}
+                          title="Sposta la nota in un'altra pratica"
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v) avvia(() => void spostaNota(n.id, v === "generale" ? null : v, clientId));
+                          }}
+                        >
+                          <option value="">Sposta…</option>
+                          {pratiche
+                            .filter((p) => p.id !== caseId)
+                            .map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.tipo}
+                              </option>
+                            ))}
+                          {caseId && <option value="generale">Generale</option>}
+                        </select>
+                      )}
                       {puoEliminare && (
                         <button
                           className="hover:text-red-600"
@@ -135,6 +175,7 @@ export function Diario({ clientId, note, puoEliminare, aiAttiva }: { clientId: s
 
       <form ref={formRef} method="post" onSubmit={inviaSenzaReset(azione)} className="card p-2.5">
         <input type="hidden" name="client_id" value={clientId} />
+        {caseId && <input type="hidden" name="case_id" value={caseId} />}
         {rettifica && <input type="hidden" name="rettifica_di" value={rettifica.id} />}
         {rettifica && (
           <div className="mb-2 flex items-center justify-between px-1 text-sm">
@@ -152,7 +193,7 @@ export function Diario({ clientId, note, puoEliminare, aiAttiva }: { clientId: s
             required
             aria-label="Nuova nota"
             className="input field-sizing-content max-h-80 min-h-10 min-w-60 flex-1 resize-none"
-            placeholder="Nuova nota: cosa è successo oggi, documenti consegnati, prossimi passi…"
+            placeholder={nomePratica ? `Nuova nota su «${nomePratica}»…` : "Nuova nota: cosa è successo oggi, documenti consegnati, prossimi passi…"}
           />
           <input id="data_visita" type="date" name="data_visita" defaultValue={oggi} max={oggi} aria-label="Data visita" title="Data visita" className="input w-auto" />
           <button className="btn-primary" disabled={salvataggio}>

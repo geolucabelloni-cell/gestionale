@@ -28,6 +28,7 @@ function datiAppuntamento(f: FormData) {
 
   const dati = {
     client_id: clientId,
+    case_id: clientId ? t(f, "case_id") : null,
     nominativo: clientId ? null : nominativo,
     telefono: clientId ? null : normalizzaTelefono(t(f, "telefono")),
     operatore_id: t(f, "operatore_id"),

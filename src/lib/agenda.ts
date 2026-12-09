@@ -18,6 +18,7 @@ export function inVista(a: Riga): ApptVista {
   return {
     id: a.id,
     client_id: a.client_id,
+    case_id: a.case_id,
     nominativo: a.nominativo,
     telefono: a.telefono,
     operatore_id: a.operatore_id,

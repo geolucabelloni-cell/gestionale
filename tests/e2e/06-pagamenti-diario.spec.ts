@@ -28,7 +28,7 @@ test("pagamenti: compenso, acconto, saldo, ricevuta e annullamento", async ({ pa
   const pdf = await page.request.get(href!);
   expect(pdf.headers()["content-type"]).toBe("application/pdf");
   await page.getByRole("button", { name: "Chiudi" }).click();
-  await expect(page.getByText(/mancano 249,50\s€/)).toBeVisible();
+  await expect(page.getByText(/incassati · mancano 249,50\s€/)).toBeVisible();
 
   // importo non valido: errore e dati conservati
   await page.getByRole("button", { name: "Registra incasso" }).click();
@@ -49,7 +49,7 @@ test("pagamenti: compenso, acconto, saldo, ricevuta e annullamento", async ({ pa
   page.once("dialog", (d) => d.accept("Importo errato"));
   await page.getByRole("button", { name: "Annulla incasso" }).first().click();
   await expect(page.getByText("Annullato: Importo errato")).toBeVisible();
-  await expect(page.getByText(/mancano/)).toBeVisible();
+  await expect(page.getByText(/incassati · mancano/)).toBeVisible();
 
   // intestazione della scheda cliente
   await expect(page.getByRole("link", { name: /Da incassare/ })).toBeVisible();

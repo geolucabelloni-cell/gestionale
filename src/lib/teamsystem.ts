@@ -198,7 +198,7 @@ export type DubbioTS = {
 /** Decisioni sui dubbi: nome normalizzato → chiave cliente oppure "nuovo". */
 export type ScelteAbbinamento = Record<string, string>;
 export type PraticaTS = { codice: string; chiaveCliente: string; tipo: string; stato: string; data_apertura: string | null; riferimento: string | null; descrizione: string | null; compenso: number | null };
-export type NotaTS = { codice: string; chiaveCliente: string; data: string; testo: string };
+export type NotaTS = { codice: string; chiaveCliente: string; data: string; testo: string; codicePratica?: string | null };
 export type ImpegnoTS = {
   codice: string;
   chiaveCliente: string | null;
@@ -481,7 +481,7 @@ export function costruisciModello(
       compenso: compenso > 0 ? compenso : null,
     });
     dividiAnnotazioni(r["Annotazioni"], data ?? oggi).forEach((n, i) =>
-      note.push({ codice: `p${codice}-${i}`, chiaveCliente, data: n.data ?? data ?? oggi, testo: `[${tipo}] ${n.testo}` }),
+      note.push({ codice: `p${codice}-${i}`, chiaveCliente, data: n.data ?? data ?? oggi, testo: `[${tipo}] ${n.testo}`, codicePratica: codice }),
     );
   }
   csv.anagrafiche.forEach((r, idx) => {

@@ -26,6 +26,7 @@ import {
   rinominaCartella,
   rinominaDocumento,
   spostaDocumento,
+  spostaDocumentoPratica,
 } from "@/app/(app)/clienti/actions";
 import { dataOra, dimensione } from "@/lib/format";
 import { CestinoDocumenti, type DocumentoCestino } from "./cestino-documenti";
@@ -49,8 +50,19 @@ function nomeSicuro(nome: string) {
   return nome.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9._ -]/g, "").replace(/\s+/g, "_").slice(0, 120) || "file";
 }
 
-export function Archivio(props: { clientId: string; officeId: string; cartelle: Cartella[]; documenti: Documento[]; cestino: DocumentoCestino[]; aiAttiva: boolean }) {
-  const { clientId, officeId, cartelle, documenti, cestino, aiAttiva } = props;
+export function Archivio(props: {
+  clientId: string;
+  officeId: string;
+  cartelle: Cartella[];
+  documenti: Documento[];
+  cestino: DocumentoCestino[];
+  aiAttiva: boolean;
+  /** pratica a cui collegare i file caricati qui (null = documenti personali) */
+  caseId?: string | null;
+  /** pratiche del cliente, per spostare un documento */
+  pratiche?: { id: string; tipo: string }[];
+}) {
+  const { clientId, officeId, cartelle, documenti, cestino, aiAttiva, caseId = null, pratiche = [] } = props;
   const [selezionata, setSelezionata] = useState<string>(TUTTI);
   const [aperte, setAperte] = useState<Set<string>>(new Set());
   const [messaggio, setMessaggio] = useState<{ tipo: "ok" | "errore"; testo: string } | null>(null);
@@ -96,6 +108,7 @@ export function Archivio(props: { clientId: string; officeId: string; cartelle: 
       if (usaAi && aiAttiva) setCaricamento(`Analisi AI ${i}/${files.length}: ${file.name}`);
       const r = await registraDocumento({
         clientId,
+        caseId,
         folderId: cartellaCorrente,
         nome: file.name,
         storagePath: path,
@@ -261,6 +274,8 @@ export function Archivio(props: { clientId: string; officeId: string; cartelle: 
               mostraCartella={selezionata === TUTTI}
               aiAttiva={aiAttiva}
               onEsito={esito}
+              caseId={caseId}
+              pratiche={pratiche}
             />
           ))}
         </div>
@@ -278,6 +293,8 @@ function RigaDocumento(p: {
   mostraCartella: boolean;
   aiAttiva: boolean;
   onEsito: (r: { errore?: string; ok?: string } | undefined) => void;
+  caseId: string | null;
+  pratiche: { id: string; tipo: string }[];
 }) {
   const { d, clientId } = p;
   const [inCorso, avvia] = useTransition();
@@ -324,6 +341,28 @@ function RigaDocumento(p: {
             </option>
           ))}
         </select>
+        {(p.pratiche.length > 0 || p.caseId) && (
+          <select
+            className="input w-36 py-1 text-xs"
+            value=""
+            title="Collega a una pratica"
+            aria-label={`Pratica di ${d.nome}`}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v) avvia(async () => p.onEsito(await spostaDocumentoPratica(d.id, v === "personali" ? null : v, clientId)));
+            }}
+          >
+            <option value="">{p.caseId ? "Sposta…" : "Collega a pratica…"}</option>
+            {p.pratiche
+              .filter((x) => x.id !== p.caseId)
+              .map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.tipo}
+                </option>
+              ))}
+            {p.caseId && <option value="personali">Documenti personali</option>}
+          </select>
+        )}
         <a className="btn-ghost px-2" href={`/api/documenti/${d.id}?download=1`} title="Scarica">
           <Download size={15} />
         </a>

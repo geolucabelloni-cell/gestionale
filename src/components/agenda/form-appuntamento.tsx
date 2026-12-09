@@ -31,6 +31,7 @@ export const STATI_APPUNTAMENTO: Record<string, string> = {
 export type Appuntamento = {
   id: string;
   client_id: string | null;
+  case_id?: string | null;
   nominativo: string | null;
   telefono: string | null;
   operatore_id: string | null;
@@ -96,6 +97,7 @@ export function FormAppuntamento({
         <div>
           <label className="label">Cliente</label>
           <ClientePicker name="client_id" iniziale={iniziale.cliente} onChange={setCliente} />
+          {cliente && iniziale.case_id && cliente.id === iniziale.cliente?.id && <input type="hidden" name="case_id" value={iniziale.case_id} />}
         </div>
         {!cliente && (
           <div className="grid gap-3 sm:grid-cols-2">

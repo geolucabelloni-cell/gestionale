@@ -6,7 +6,7 @@ import { BlobReader, BlobWriter, TextWriter, ZipReader, configure, type Entry, t
 import { Archive, CheckCircle2, Pause, Play, AlertTriangle, Database, FileStack, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { abbinaDocumento, cartellaDaNome, costruisciModello, daEscludere, isRicevutaPec, tipoMime, type ModelloTS, type OrdineNomi, type Riga, type ScelteAbbinamento } from "@/lib/teamsystem";
-import { tsCartelle, tsCartelleStandard, tsClassificaDocumenti, tsClienti, tsDocumentiPresenti, tsImpegni, tsNote, tsPagamenti, tsPratiche, tsRegistraDocumenti } from "./teamsystem-actions";
+import { tsCartelle, tsCartelleStandard, tsClassificaDocumenti, tsClienti, tsCollegaDocumentiPratiche, tsDocumentiPresenti, tsImpegni, tsNote, tsPagamenti, tsPratiche, tsRegistraDocumenti } from "./teamsystem-actions";
 import { SezioneDatiDocumenti, SezioneDubbi, SezioneRiassunti } from "./sezioni-ai";
 
 configure({ useWebWorkers: false });
@@ -170,7 +170,7 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
       const clienti = c.mappa;
       const p = await aBlocchi(modello.pratiche, 400, "Pratiche", (x) => `pratica ${x.codice}`, (b) => tsPratiche(sede, b, clienti), scarti);
       const pratiche = p.mappa;
-      const n = await aBlocchi(modello.note, 500, "Diario", (x) => `nota del ${x.data}`, (b) => tsNote(sede, b, clienti), scarti);
+      const n = await aBlocchi(modello.note, 500, "Diario", (x) => `nota del ${x.data}`, (b) => tsNote(sede, b, clienti, pratiche), scarti);
       const i = await aBlocchi(modello.impegni, 500, "Impegni", (x) => x.titolo, (b) => tsImpegni(sede, b, clienti, pratiche), scarti);
       const g = await aBlocchi(modello.pagamenti, 100, "Pagamenti", (x) => `${x.importo} € del ${x.data}`, (b) => tsPagamenti(sede, b, clienti, pratiche), scarti);
       setMappe({ clienti, pratiche });
@@ -194,6 +194,15 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
     setInPausa(false);
     const supabase = createClient();
     const tutti = documenti.abbinati.filter((d) => mappe.clienti["ts:" + d.chiaveCliente]);
+    // documenti già importati in passato: si collegano alla loro pratica (se non lo erano)
+    const daCollegare = tutti.flatMap((d) => {
+      const caseId = d.codicePratica ? mappe.pratiche["ts:" + d.codicePratica] : undefined;
+      return caseId ? [{ codice: d.codice, caseId }] : [];
+    });
+    if (daCollegare.length) {
+      setStato("Collegamento dei documenti alle pratiche…");
+      for (let i = 0; i < daCollegare.length; i += 1000) await tsCollegaDocumentiPratiche(sede, daCollegare.slice(i, i + 1000));
+    }
     // salta quelli già caricati in una sessione precedente
     setStato("Controllo dei documenti già importati…");
     const presenti = new Set<string>();
@@ -289,6 +298,7 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
             registrare.push({
               codice: d.codice,
               clientId,
+              caseId: d.codicePratica ? (mappe.pratiche["ts:" + d.codicePratica] ?? null) : null,
               folderId: cartelle[destinazione(d).chiave] ?? null,
               nome,
               storagePath: percorso,

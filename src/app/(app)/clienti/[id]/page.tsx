@@ -5,38 +5,34 @@ import { Pencil, Phone, Mail, MoreHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { richiediProfilo } from "@/lib/auth";
 import { aiDisponibile } from "@/lib/ai/claude";
-import { data, dataTraGiorni, giorniA, istanteFa, LINGUE, ora, STATI_PRATICA } from "@/lib/format";
+import { data, giorniA, istanteFa, LINGUE, ora, STATI_PRATICA } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
-import { Diario } from "@/components/cliente/diario";
 import { Archivio } from "@/components/cliente/archivio";
-import { Pratiche } from "@/components/cliente/pratiche";
 import { ChatWhatsapp } from "@/components/chat-whatsapp";
 import { EliminaCliente } from "@/components/cliente/elimina-cliente";
-import { AppuntamentiCliente } from "@/components/agenda/appuntamenti-cliente";
-import { ListaAttivita } from "@/components/attivita/lista-attivita";
-import { inVista, operatoriVisibili, SELECT_APPUNTAMENTO } from "@/lib/agenda";
-import { caricaAttivita } from "@/lib/attivita";
 import { caricaModelliDocumento } from "@/lib/modelli-server";
 import { PulsanteGeneraDocumento } from "@/components/cliente/genera-documento";
-import { oggiRoma } from "@/lib/tempo";
 import { euro } from "@/lib/importi";
 import { StrumentiAi } from "@/components/cliente/strumenti-ai";
+import { SchedaPraticheCliente } from "./scheda-pratiche";
 import { ColonnaLaterale, coloreScadenza, type ImpegnoLaterale, type PraticaLaterale } from "@/components/cliente/colonna-laterale";
 
 const SCHEDE = [
-  { id: "diario", label: "Diario" },
-  { id: "documenti", label: "Documenti" },
-  { id: "agenda", label: "Agenda e attività" },
   { id: "pratiche", label: "Pratiche" },
+  { id: "documenti", label: "Documenti personali" },
   { id: "whatsapp", label: "WhatsApp" },
   { id: "anagrafica", label: "Anagrafica" },
 ] as const;
+// diario, agenda e pagamenti ora stanno dentro ogni pratica (i vecchi link continuano a funzionare)
+const VECCHIE: Record<string, string> = { diario: "pratiche", agenda: "pratiche", pagamenti: "pratiche" };
 
 export default async function ClientePage({ params, searchParams }: PageProps<"/clienti/[id]">) {
   const { id } = await params;
   const sp = await searchParams;
   // «pagamenti» ora sta dentro le pratiche (i vecchi link continuano a funzionare)
-  const scheda = SCHEDE.find((s) => s.id === (sp.tab === "pagamenti" ? "pratiche" : sp.tab))?.id ?? "diario";
+  const richiesta = typeof sp.tab === "string" ? (VECCHIE[sp.tab] ?? sp.tab) : "";
+  const scheda = SCHEDE.find((s) => s.id === richiesta)?.id ?? "pratiche";
+  const sezioneVecchia = sp.tab === "agenda" ? "agenda" : sp.tab === "pagamenti" ? "pagamenti" : undefined;
   const supabase = await createClient();
 
   // tutte le richieste partono insieme (una sola attesa invece di quattro in fila)
@@ -56,7 +52,7 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
     richiediProfilo(),
     supabase.from("clients").select("*, offices(nome)").eq("id", id).maybeSingle(),
     supabase.from("client_notes").select("id", { count: "exact", head: true }).eq("client_id", id),
-    supabase.from("documents").select("id", { count: "exact", head: true }).eq("client_id", id),
+    supabase.from("documents").select("id", { count: "exact", head: true }).eq("client_id", id).is("case_id", null),
     supabase.from("cases").select("id, tipo, stato, compenso").eq("client_id", id).order("data_apertura", { ascending: false }),
     supabase.from("whatsapp_messages").select("id", { count: "exact", head: true }).eq("client_id", id).eq("da_gestire", true),
     supabase.from("tasks").select("id", { count: "exact", head: true }).eq("client_id", id).eq("stato", "da_fare"),
@@ -210,10 +206,16 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
         </div>
 
         <Suspense key={scheda} fallback={<CaricamentoScheda />}>
-        {scheda === "diario" && <SchedaDiario clientId={c.id} puoEliminare={profilo.ruolo !== "operatore"} />}
-        {scheda === "documenti" && <SchedaDocumenti clientId={c.id} officeId={c.office_id} />}
-        {scheda === "agenda" && <SchedaAgenda cliente={{ id: c.id, nome: c.nome, cognome: c.cognome }} />}
-        {scheda === "pratiche" && <SchedaPratiche clientId={c.id} officeId={c.office_id} puoAnnullare={profilo.ruolo !== "operatore"} />}
+        {scheda === "pratiche" && (
+          <SchedaPraticheCliente
+            cliente={{ id: c.id, nome: c.nome, cognome: c.cognome, office_id: c.office_id }}
+            puoAnnullare={profilo.ruolo !== "operatore"}
+            puoEliminare={profilo.ruolo !== "operatore"}
+            praticaRichiesta={typeof sp.pratica === "string" ? sp.pratica : undefined}
+            sezioneRichiesta={typeof sp.sez === "string" ? sp.sez : sezioneVecchia}
+          />
+        )}
+        {scheda === "documenti" && <SchedaDocumenti clientId={c.id} officeId={c.office_id} pratiche={(tuttePratiche ?? []).map((x) => ({ id: x.id, tipo: x.tipo }))} />}
         {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
         {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
         </Suspense>
@@ -265,26 +267,7 @@ function Pillola({ colore, href, soloStretto, children }: { colore: keyof typeof
   );
 }
 
-async function SchedaDiario({ clientId, puoEliminare }: { clientId: string; puoEliminare: boolean }) {
-  const supabase = await createClient();
-  const { data: note } = await supabase
-    .from("client_notes")
-    .select("id, numero, data_visita, testo, origine, rettifica_di, created_at, profiles(nome_completo)")
-    .eq("client_id", clientId)
-    // in ordine cronologico, dalla più vecchia alla più recente (le note scritte in ritardo finiscono al loro posto)
-    .order("data_visita", { ascending: true })
-    .order("numero", { ascending: true });
-  return (
-    <Diario
-      clientId={clientId}
-      puoEliminare={puoEliminare}
-      aiAttiva={aiDisponibile()}
-      note={(note ?? []).map((n) => ({ ...n, autore: n.profiles?.nome_completo ?? null }))}
-    />
-  );
-}
-
-async function SchedaDocumenti({ clientId, officeId }: { clientId: string; officeId: string }) {
+async function SchedaDocumenti({ clientId, officeId, pratiche }: { clientId: string; officeId: string; pratiche: { id: string; tipo: string }[] }) {
   const supabase = await createClient();
   const [{ data: cartelle }, { data: documenti }, { data: cestino }] = await Promise.all([
     supabase.from("folders").select("id, nome, parent_id").eq("client_id", clientId).order("nome"),
@@ -292,59 +275,11 @@ async function SchedaDocumenti({ clientId, officeId }: { clientId: string; offic
       .from("documents")
       .select("id, nome, folder_id, mime_type, dimensione, origine, ai_riepilogo, ai_tipo_documento, created_at")
       .eq("client_id", clientId)
+      .is("case_id", null) // quelli di una pratica stanno nella pratica
       .order("created_at", { ascending: false }),
     supabase.rpc("documenti_cestino", { cliente: clientId }),
   ]);
-  return <Archivio clientId={clientId} officeId={officeId} cartelle={cartelle ?? []} documenti={documenti ?? []} cestino={cestino ?? []} aiAttiva={aiDisponibile()} />;
-}
-
-async function SchedaAgenda({ cliente }: { cliente: { id: string; nome: string; cognome: string } }) {
-  const supabase = await createClient();
-  const [{ data: appt }, attivita, operatori] = await Promise.all([
-    supabase.from("appointments").select(SELECT_APPUNTAMENTO).eq("client_id", cliente.id).order("inizio"),
-    caricaAttivita(supabase, { clientId: cliente.id, conCompletate: true }),
-    operatoriVisibili(supabase),
-  ]);
-  const oggi = oggiRoma();
-  return (
-    <div className="space-y-8">
-      <AppuntamentiCliente cliente={cliente} appuntamenti={(appt ?? []).map(inVista)} operatori={operatori} oggi={oggi} />
-      <div className="space-y-3">
-        <h2 className="text-lg font-semibold">Attività e scadenze</h2>
-        <ListaAttivita attivita={attivita} operatori={operatori} oggi={oggi} tra7={dataTraGiorni(7)} clienteFisso={cliente} />
-      </div>
-    </div>
-  );
-}
-
-async function SchedaPratiche({ clientId, officeId, puoAnnullare }: { clientId: string; officeId: string; puoAnnullare: boolean }) {
-  const supabase = await createClient();
-  const [{ data: pratiche }, { data: voci }, { data: documenti }, modelli, { data: incassi }] = await Promise.all([
-    supabase.from("cases").select("*").eq("client_id", clientId).order("data_apertura", { ascending: false }),
-    supabase.from("case_checklist").select("id, case_id, voce, fatto, document_id, cases!inner(client_id)").eq("cases.client_id", clientId).order("ordine"),
-    supabase.from("documents").select("id, nome").eq("client_id", clientId).order("created_at", { ascending: false }),
-    caricaModelliDocumento(supabase, officeId),
-    supabase
-      .from("payments")
-      .select("id, data, importo, metodo, descrizione, case_id, numero_ricevuta, anno, annullato, annullato_motivo, profiles!payments_incassato_da_fkey(nome_completo)")
-      .eq("client_id", clientId)
-      .order("data", { ascending: false })
-      .order("created_at", { ascending: false }),
-  ]);
-  const checklist: Record<string, { id: string; voce: string; fatto: boolean; document_id: string | null }[]> = {};
-  for (const v of voci ?? []) (checklist[v.case_id] ??= []).push({ id: v.id, voce: v.voce, fatto: v.fatto, document_id: v.document_id });
-  return (
-    <Pratiche
-      clientId={clientId}
-      pratiche={pratiche ?? []}
-      checklist={checklist}
-      documenti={documenti ?? []}
-      modelli={modelli}
-      incassi={(incassi ?? []).map(({ profiles, ...i }) => ({ ...i, importo: Number(i.importo), operatore: profiles?.nome_completo ?? null }))}
-      puoAnnullare={puoAnnullare}
-      oggi={oggiRoma()}
-    />
-  );
+  return <Archivio clientId={clientId} officeId={officeId} cartelle={cartelle ?? []} documenti={documenti ?? []} cestino={cestino ?? []} aiAttiva={aiDisponibile()} pratiche={pratiche} />;
 }
 
 async function SchedaWhatsapp({ clientId, telefono }: { clientId: string; telefono: string | null }) {

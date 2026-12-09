@@ -101,7 +101,7 @@ export async function tsPratiche(officeId: string, pratiche: PraticaTS[], client
   }
 }
 
-export async function tsNote(officeId: string, note: NotaTS[], clienti: Mappa): Promise<Esito<null>> {
+export async function tsNote(officeId: string, note: NotaTS[], clienti: Mappa, pratiche: Mappa = {}): Promise<Esito<null>> {
   try {
     const { p, supabase } = await autorizza(officeId);
     const righe = note
@@ -109,6 +109,7 @@ export async function tsNote(officeId: string, note: NotaTS[], clienti: Mappa): 
       .map((n) => ({
         office_id: SEGNAPOSTO,
         client_id: clienti["ts:" + n.chiaveCliente],
+        case_id: n.codicePratica ? (pratiche["ts:" + n.codicePratica] ?? null) : null,
         codice_esterno: ("ts:" + n.codice).slice(0, 250),
         numero: 0,
         data_visita: n.data,
@@ -150,6 +151,7 @@ export async function tsImpegni(officeId: string, impegni: ImpegnoTS[], clienti:
           office_id: officeId,
           client_id: i.chiaveCliente ? (clienti["ts:" + i.chiaveCliente] ?? null) : null,
           nominativo: i.chiaveCliente && clienti["ts:" + i.chiaveCliente] ? null : "Da TeamSystem",
+          case_id: i.chiaveCliente && clienti["ts:" + i.chiaveCliente] && i.codicePratica ? (pratiche["ts:" + i.codicePratica] ?? null) : null,
           codice_esterno: ("ts:" + i.codice).slice(0, 250),
           titolo: i.titolo,
           tipo: /udienza/i.test(i.descrizione ?? "") ? "Udienza" : "Altro",
@@ -242,6 +244,35 @@ export async function tsCartelle(officeId: string, richieste: { clientId: string
   }
 }
 
+/**
+ * Collega alla loro pratica i documenti già importati (es. da un'importazione precedente
+ * fatta quando i documenti non avevano ancora la pratica). Tocca solo quelli senza pratica.
+ */
+export async function tsCollegaDocumentiPratiche(officeId: string, voci: { codice: string; caseId: string }[]): Promise<Esito<null>> {
+  try {
+    const { supabase } = await autorizza(officeId);
+    const perPratica = new Map<string, string[]>();
+    for (const v of voci) perPratica.set(v.caseId, [...(perPratica.get(v.caseId) ?? []), "ts:" + v.codice]);
+    let collegati = 0;
+    for (const [caseId, codici] of perPratica) {
+      for (let i = 0; i < codici.length; i += 200) {
+        const { data, error } = await supabase
+          .from("documents")
+          .update({ case_id: caseId })
+          .eq("office_id", officeId)
+          .is("case_id", null)
+          .in("codice_esterno", codici.slice(i, i + 200))
+          .select("id");
+        if (error) return { errore: error.message };
+        collegati += data?.length ?? 0;
+      }
+    }
+    return { inseriti: collegati };
+  } catch (e) {
+    return errore(e);
+  }
+}
+
 /** Quali documenti (per codice TeamSystem) sono già stati importati: servono per riprendere senza ricaricarli. */
 export async function tsDocumentiPresenti(officeId: string, codici: string[]): Promise<Esito<string[]>> {
   try {
@@ -264,7 +295,7 @@ export async function tsDocumentiPresenti(officeId: string, codici: string[]): P
 
 export async function tsRegistraDocumenti(
   officeId: string,
-  documenti: { codice: string; clientId: string; folderId: string | null; nome: string; storagePath: string; mime: string; dimensione: number; titolo: string | null; riepilogo: string | null }[],
+  documenti: { codice: string; clientId: string; caseId: string | null; folderId: string | null; nome: string; storagePath: string; mime: string; dimensione: number; titolo: string | null; riepilogo: string | null }[],
 ): Promise<Esito<null>> {
   try {
     const { p, supabase } = await autorizza(officeId);
@@ -272,6 +303,7 @@ export async function tsRegistraDocumenti(
       documenti.map((d) => ({
         office_id: SEGNAPOSTO,
         client_id: d.clientId,
+        case_id: d.caseId,
         folder_id: d.folderId,
         codice_esterno: "ts:" + d.codice,
         nome: d.nome,

@@ -31,6 +31,7 @@ export async function salvaDocumentoGenerato(templateId: string, clientId: strin
         mime_type: "application/pdf",
         dimensione: bytes.length,
         origine: "generato",
+        case_id: caseId ?? null, // generato per una pratica: lo si ritrova dentro la pratica
         uploaded_by: p.id,
       })
       .select("id")

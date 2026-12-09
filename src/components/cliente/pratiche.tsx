@@ -1,16 +1,14 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { inviaSenzaReset } from "@/lib/form";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { eliminaPratica, salvaPratica } from "@/app/(app)/clienti/actions";
 import { ControlloVersione } from "@/components/controllo-versione";
-import { data, giorniA, STATI_PRATICA, TIPI_PRATICA } from "@/lib/format";
-import { BadgeScadenza } from "@/components/badge-scadenza";
+import { STATI_PRATICA, TIPI_PRATICA } from "@/lib/format";
 import type { Database } from "@/lib/database.types";
-import { ChecklistPratica, type DocumentoBreve, type VoceChecklist } from "./checklist-pratica";
 import { PulsanteGeneraDocumento, type ModelloBreve } from "./genera-documento";
-import { IncassiSenzaPratica, PagamentiPratica, TotaliPagamenti, type Incasso } from "./pagamenti";
 
 type Pratica = Database["public"]["Tables"]["cases"]["Row"];
 
@@ -24,88 +22,97 @@ const COLORI: Record<string, string> = {
   archiviata: "bg-slate-100 text-slate-500",
 };
 
-export function Pratiche({
+export const COLORI_STATO = COLORI;
+
+/** Pulsanti di una pratica aperta: documento da modello, promemoria dei documenti mancanti, modifica, cestino. */
+export function AzioniPratica({
   clientId,
-  pratiche,
-  checklist,
-  documenti,
+  pratica,
   modelli,
-  incassi,
-  puoAnnullare,
-  oggi,
+  pratiche,
+  mancanti,
 }: {
   clientId: string;
-  pratiche: Pratica[];
-  checklist: Record<string, VoceChecklist[]>;
-  documenti: DocumentoBreve[];
+  pratica: Pratica;
   modelli: ModelloBreve[];
-  incassi: Incasso[];
-  puoAnnullare: boolean;
-  oggi: string;
+  pratiche: { id: string; tipo: string }[];
+  mancanti: boolean;
 }) {
-  const perPagamenti = pratiche.map((p) => ({ id: p.id, tipo: p.tipo, stato: p.stato, compenso: p.compenso === null ? null : Number(p.compenso) }));
-  const promemoria = modelli.find((m) => m.nome.toLowerCase().startsWith("promemoria documenti"));
-  const listaPratiche = pratiche.map((p) => ({ id: p.id, tipo: p.tipo }));
-  const [modifica, setModifica] = useState<Pratica | "nuova" | null>(null);
+  const [modifica, setModifica] = useState(false);
   const [, avvia] = useTransition();
-
+  const promemoria = modelli.find((m) => m.nome.toLowerCase().startsWith("promemoria documenti"));
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-end gap-3">
-        <div className="mr-auto">
-          <TotaliPagamenti pratiche={perPagamenti} incassi={incassi} />
-        </div>
-        <button className="btn-primary" onClick={() => setModifica("nuova")}>
-          <Plus size={16} /> Nuova pratica
-        </button>
-      </div>
-      {modifica && <FormPratica clientId={clientId} pratica={modifica === "nuova" ? null : modifica} onChiudi={() => setModifica(null)} />}
-      {pratiche.length === 0 && !modifica && <p className="py-8 text-center text-slate-500">Nessuna pratica registrata.</p>}
-      {pratiche.map((p) => (
-        <div key={p.id} className="card p-4">
-          <div className="flex flex-wrap items-start gap-3">
-            <div className="flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{p.tipo}</span>
-                <span className={`badge ${COLORI[p.stato]}`}>{STATI_PRATICA[p.stato]}</span>
-              </div>
-              <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-slate-500">
-                <span>Aperta il {data(p.data_apertura)}</span>
-                {p.riferimento_esterno && <span>Rif. {p.riferimento_esterno}</span>}
-                {p.prossima_scadenza && (
-                  <span className="flex items-center gap-1">
-                    Prossima scadenza: {data(p.prossima_scadenza)} <BadgeScadenza giorni={giorniA(p.prossima_scadenza)} />
-                  </span>
-                )}
-              </div>
-              {p.descrizione && <p className="mt-2 text-sm whitespace-pre-wrap text-slate-700">{p.descrizione}</p>}
-            </div>
-            <PulsanteGeneraDocumento piccolo etichetta="Documento" clientId={clientId} modelli={modelli} pratiche={listaPratiche} praticaIniziale={p.id} />
-            {promemoria && (checklist[p.id] ?? []).some((v) => !v.fatto) && (
-              <a className="btn-ghost py-1 text-xs" target="_blank" href={`/api/modelli/${promemoria.id}/pdf?cliente=${clientId}&pratica=${p.id}`}>
-                Stampa documenti mancanti
-              </a>
-            )}
-            <button className="btn-ghost px-2" onClick={() => setModifica(p)}>
-              <Pencil size={15} />
-            </button>
-            <button className="btn-ghost px-2 text-red-600" title="Elimina pratica" onClick={() => confirm("Spostare la pratica nel cestino?\nSi può ripristinare dalla pagina Cestino per 30 giorni.") && avvia(async () => { const r = await eliminaPratica(p.id, clientId); if (r?.errore) alert(r.errore); })}>
-              <Trash2 size={15} />
-            </button>
-          </div>
-          <ChecklistPratica caseId={p.id} clientId={clientId} voci={checklist[p.id] ?? []} documenti={documenti} />
-          <PagamentiPratica clientId={clientId} pratica={perPagamenti.find((x) => x.id === p.id)!} pratiche={perPagamenti} incassi={incassi} puoAnnullare={puoAnnullare} oggi={oggi} />
-        </div>
-      ))}
-      <IncassiSenzaPratica clientId={clientId} pratiche={perPagamenti} incassi={incassi} puoAnnullare={puoAnnullare} oggi={oggi} />
+    <div className="flex flex-wrap items-center gap-1">
+      <PulsanteGeneraDocumento piccolo etichetta="Documento" clientId={clientId} modelli={modelli} pratiche={pratiche} praticaIniziale={pratica.id} />
+      {promemoria && mancanti && (
+        <a className="btn-ghost py-1 text-xs" target="_blank" href={`/api/modelli/${promemoria.id}/pdf?cliente=${clientId}&pratica=${pratica.id}`}>
+          Stampa documenti mancanti
+        </a>
+      )}
+      <button className="btn-ghost px-2" title="Modifica pratica" aria-label="Modifica pratica" onClick={() => setModifica(true)}>
+        <Pencil size={15} />
+      </button>
+      <button
+        className="btn-ghost px-2 text-red-600"
+        title="Elimina pratica"
+        onClick={() =>
+          confirm("Spostare la pratica nel cestino?\nSi può ripristinare dalla pagina Cestino per 30 giorni.") &&
+          avvia(async () => {
+            const r = await eliminaPratica(pratica.id, clientId);
+            if (r?.errore) alert(r.errore);
+          })
+        }
+      >
+        <Trash2 size={15} />
+      </button>
+      {modifica && (
+        <Finestra onChiudi={() => setModifica(false)}>
+          <FormPratica clientId={clientId} pratica={pratica} onChiudi={() => setModifica(false)} />
+        </Finestra>
+      )}
     </div>
   );
 }
 
-function FormPratica({ clientId, pratica, onChiudi }: { clientId: string; pratica: Pratica | null; onChiudi: () => void }) {
+export function NuovaPratica({ clientId }: { clientId: string }) {
+  const [aperta, setAperta] = useState(false);
+  const router = useRouter();
+  return (
+    <>
+      <button className="btn-primary" onClick={() => setAperta(true)}>
+        <Plus size={16} /> Nuova pratica
+      </button>
+      {aperta && (
+        <Finestra onChiudi={() => setAperta(false)}>
+          <FormPratica
+            clientId={clientId}
+            pratica={null}
+            onChiudi={(nuovaId) => {
+              setAperta(false);
+              // la pratica appena creata si apre subito
+              if (nuovaId) router.push(`/clienti/${clientId}?tab=pratiche&pratica=${nuovaId}`);
+            }}
+          />
+        </Finestra>
+      )}
+    </>
+  );
+}
+
+function Finestra({ onChiudi, children }: { onChiudi: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/40 p-4" onClick={onChiudi}>
+      <div className="mt-16 w-full max-w-2xl" onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function FormPratica({ clientId, pratica, onChiudi }: { clientId: string; pratica: Pratica | null; onChiudi: (nuovaId?: string) => void }) {
   const [stato, azione, salvataggio] = useActionState(async (prec: Awaited<ReturnType<typeof salvaPratica>>, fd: FormData) => {
     const r = await salvaPratica(prec, fd);
-    if (r?.ok) onChiudi();
+    if (r?.ok) onChiudi(r.id);
     return r;
   }, null);
   return (
@@ -150,7 +157,7 @@ function FormPratica({ clientId, pratica, onChiudi }: { clientId: string; pratic
       {stato?.errore && <p className="text-sm text-red-600 sm:col-span-2">{stato.errore}</p>}
       <ControlloVersione versione={pratica?.updated_at} conflitto={stato?.conflitto} inAttesa={salvataggio} />
       <div className="flex justify-end gap-2 sm:col-span-2">
-        <button type="button" className="btn-ghost" onClick={onChiudi}>
+        <button type="button" className="btn-ghost" onClick={() => onChiudi()}>
           Annulla
         </button>
         <button className="btn-primary" disabled={salvataggio}>

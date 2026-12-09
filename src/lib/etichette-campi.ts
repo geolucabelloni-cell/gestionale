@@ -37,6 +37,7 @@ export const ETICHETTE_PRATICA: Record<string, string> = {
 
 export const ETICHETTE_APPUNTAMENTO: Record<string, string> = {
   client_id: "Cliente",
+  case_id: "Pratica",
   nominativo: "Nominativo",
   telefono: "Telefono",
   operatore_id: "Operatore",

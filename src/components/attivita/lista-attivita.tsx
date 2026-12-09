@@ -17,6 +17,7 @@ export type Attivita = {
   stato: "da_fare" | "fatto";
   origine: string;
   client_id: string | null;
+  case_id?: string | null;
   nomeCliente: string | null;
   assegnato_a: string | null;
   nomeAssegnato: string | null;
@@ -37,6 +38,7 @@ export function ListaAttivita({
   oggi,
   tra7,
   clienteFisso,
+  praticaFissa,
   compatta,
 }: {
   attivita: Attivita[];
@@ -44,6 +46,8 @@ export function ListaAttivita({
   oggi: string;
   tra7: string;
   clienteFisso?: { id: string; nome: string; cognome: string };
+  /** pratica a cui collegare le attività nuove (dentro la scheda della pratica) */
+  praticaFissa?: string | null;
   compatta?: boolean;
 }) {
   const [aperto, setAperto] = useState(false);
@@ -98,7 +102,10 @@ export function ListaAttivita({
             </select>
           </div>
           {clienteFisso ? (
-            <input type="hidden" name="client_id" value={clienteFisso.id} />
+            <>
+              <input type="hidden" name="client_id" value={clienteFisso.id} />
+              {praticaFissa && <input type="hidden" name="case_id" value={praticaFissa} />}
+            </>
           ) : (
             <div className="sm:col-span-3">
               <label className="label">Cliente (facoltativo)</label>
