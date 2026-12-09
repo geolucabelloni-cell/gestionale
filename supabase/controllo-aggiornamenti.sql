@@ -1,0 +1,24 @@
+-- IOSTRANIERO: CONTROLLO AGGIORNAMENTI – legge soltanto, non modifica nulla.
+-- Supabase -> SQL Editor -> New query -> incolla -> Run.
+-- Per ogni aggiornamento dice se è già fatto; quelli «DA FARE» vanno eseguiti in ordine.
+with c(n, nome, fatto) as (values
+  (2,  'aggiornamento-2-modelli-checklist.sql',         to_regclass('public.checklist_templates') is not null),
+  (3,  'aggiornamento-3-sicurezza.sql',                 to_regprocedure('public.proteggi_campi_sede()') is not null),
+  (4,  'aggiornamento-4-pagamenti.sql',                 to_regclass('public.payments') is not null),
+  (5,  'aggiornamento-5-importazione.sql',              to_regclass('public.impostazioni_rete') is not null),
+  (6,  'aggiornamento-6-backup-teamsystem.sql',         exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'cases' and column_name = 'codice_esterno')),
+  (7,  'aggiornamento-7-ricerca.sql',                   to_regprocedure('public.cerca_clienti(text[], boolean)') is not null),
+  (8,  'aggiornamento-8-etichette.sql',                 to_regprocedure('public.aggiungi_etichette(jsonb)') is not null),
+  (9,  'aggiornamento-9-modifiche-contemporanee.sql',   exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'appointments' and column_name = 'updated_at')),
+  (10, 'aggiornamento-10-cestino.sql',                  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'documents' and column_name = 'eliminato_at')),
+  (11, 'aggiornamento-11-cestino-clienti-pratiche.sql', to_regprocedure('public.cliente_nel_cestino(uuid)') is not null),
+  (12, 'aggiornamento-12-backup-notturno.sql',          exists (select 1 from storage.buckets where id = 'backup')),
+  (13, 'aggiornamento-13-pipeline.sql',                 to_regclass('public.opportunita') is not null),
+  (14, 'aggiornamento-14-attivita-importate.sql',       not exists (select 1 from public.tasks where origine = 'importazione' and stato = 'da_fare'
+                                                          and scadenza is not null and scadenza < (created_at at time zone 'Europe/Rome')::date)),
+  (15, 'aggiornamento-15-velocita.sql',                 to_regprocedure('public.uffici_accessibili()') is not null
+                                                          and not exists (select 1 from pg_policies where schemaname = 'public'
+                                                            and (qual like '%can_access_office%' or with_check like '%can_access_office%')))
+)
+select n as numero, nome as file, case when fatto then 'fatto' else '>>> DA FARE <<<' end as stato
+from c order by n;
