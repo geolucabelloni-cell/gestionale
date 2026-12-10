@@ -23,13 +23,13 @@ export type StatoBackup = {
 };
 
 /** Copia di tutti i dati (CSV in uno ZIP) nello spazio di backup; elimina le copie più vecchie di 90 giorni. */
-export async function copiaDati(admin: Db, adesso = new Date()) {
+export async function copiaDati(admin: Db, adesso = new Date(), nomeFile?: string) {
   const file: Record<string, Uint8Array> = {};
   const conteggi = await esportaTabelle(admin, null, (nome, csv) => (file[nome] = strToU8(csv)));
   file["LEGGIMI.txt"] = strToU8(
     [`COPIA NOTTURNA DEI DATI – ${adesso.toLocaleString("it-IT", { timeZone: "Europe/Rome" })}`, "Ogni .csv si apre con Excel (punto e virgola, UTF-8).", "", ...conteggi].join("\r\n"),
   );
-  const nome = `dati/${oggiRoma()}.zip`;
+  const nome = `dati/${nomeFile ?? oggiRoma()}.zip`;
   const up = await admin.storage.from(BUCKET_BACKUP).upload(nome, zipSync(file, { level: 6 }), { contentType: "application/zip", upsert: true });
   if (up.error) throw new Error("Copia dei dati non salvata: " + up.error.message);
 

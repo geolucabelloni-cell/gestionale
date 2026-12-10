@@ -4,6 +4,7 @@
  */
 import { dataIso } from "@/lib/importazione";
 import { normalizzaTelefono } from "@/lib/telefono";
+import type { RigaTag } from "@/lib/tag-teamsystem";
 
 export type Riga = Record<string, string | undefined>;
 
@@ -32,7 +33,10 @@ export function capitalizza(s: string) {
 }
 
 const VOCALI = "AEIOU";
-const lettere = (s: string) => senzaAccenti(s).toUpperCase().replace(/[^A-Z]/g, "");
+const lettere = (s: string) =>
+  senzaAccenti(s)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, "");
 const consonanti = (s: string) => [...lettere(s)].filter((c) => !VOCALI.includes(c));
 const vocali = (s: string) => [...lettere(s)].filter((c) => VOCALI.includes(c));
 
@@ -54,7 +58,11 @@ export type OrdineNomi = "cognome_nome" | "nome_cognome";
  * Divide il nominativo in cognome e nome. Se c'è il codice fiscale prova tutte le divisioni possibili
  * e sceglie quella coerente con le prime 6 lettere; altrimenti usa l'ordine indicato.
  */
-export function separaNome(nominativo: string, codiceFiscale: string | null | undefined, ordine: OrdineNomi): { cognome: string; nome: string; daCodiceFiscale: boolean } {
+export function separaNome(
+  nominativo: string,
+  codiceFiscale: string | null | undefined,
+  ordine: OrdineNomi,
+): { cognome: string; nome: string; daCodiceFiscale: boolean } {
   const parti = nominativo.trim().split(/\s+/).filter(Boolean);
   if (parti.length < 2) return { cognome: capitalizza(parti[0] ?? "?"), nome: "-", daCodiceFiscale: false };
   const cf = (codiceFiscale ?? "").toUpperCase().replace(/\s/g, "");
@@ -185,6 +193,8 @@ export type ClienteTS = {
   passaporto_numero: string | null;
   note_generali: string | null;
   soloDaPratiche: boolean;
+  /** etichette dal file dei tag di TeamSystem (facoltativo) */
+  tags?: string[];
 };
 /** Nome nelle pratiche che non corrisponde con certezza a una sola anagrafica. */
 export type DubbioTS = {
@@ -197,7 +207,16 @@ export type DubbioTS = {
 };
 /** Decisioni sui dubbi: nome normalizzato → chiave cliente oppure "nuovo". */
 export type ScelteAbbinamento = Record<string, string>;
-export type PraticaTS = { codice: string; chiaveCliente: string; tipo: string; stato: string; data_apertura: string | null; riferimento: string | null; descrizione: string | null; compenso: number | null };
+export type PraticaTS = {
+  codice: string;
+  chiaveCliente: string;
+  tipo: string;
+  stato: string;
+  data_apertura: string | null;
+  riferimento: string | null;
+  descrizione: string | null;
+  compenso: number | null;
+};
 export type NotaTS = { codice: string; chiaveCliente: string; data: string; testo: string; codicePratica?: string | null };
 export type ImpegnoTS = {
   codice: string;
@@ -212,7 +231,15 @@ export type ImpegnoTS = {
   importante: boolean;
   descrizione: string | null;
 };
-export type PagamentoTS = { codice: string; chiaveCliente: string; codicePratica: string | null; data: string; importo: number; metodo: string; descrizione: string };
+export type PagamentoTS = {
+  codice: string;
+  chiaveCliente: string;
+  codicePratica: string | null;
+  data: string;
+  importo: number;
+  metodo: string;
+  descrizione: string;
+};
 export type DocInfo = { codicePratica: string | null; chiaveCliente: string | null; titolo: string | null; data: string | null };
 
 const v = (r: Riga, k: string) => {
@@ -221,7 +248,12 @@ const v = (r: Riga, k: string) => {
 };
 const numero = (s: string | null) => {
   if (!s) return 0;
-  const n = Number(s.replace(/\s/g, "").replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+  const n = Number(
+    s
+      .replace(/\s/g, "")
+      .replace(/\.(?=\d{3}(\D|$))/g, "")
+      .replace(",", "."),
+  );
   return Number.isFinite(n) ? n : 0;
 };
 const STATI: Record<string, string> = {
@@ -234,7 +266,15 @@ const STATI: Record<string, string> = {
   sospesa: "in_lavorazione",
   "in corso": "in_lavorazione",
 };
-const METODI: Record<string, string> = { contanti: "contanti", bonifico: "bonifico", assegno: "assegno", pos: "pos", bancomat: "pos", carta: "pos", "carta di credito": "pos" };
+const METODI: Record<string, string> = {
+  contanti: "contanti",
+  bonifico: "bonifico",
+  assegno: "assegno",
+  pos: "pos",
+  bancomat: "pos",
+  carta: "pos",
+  "carta di credito": "pos",
+};
 
 /** Somiglianza tra due nomi normalizzati (0–1): distanza di modifica o nome contenuto nell'altro (es. secondo nome mancante). */
 export function somiglianzaNomi(a: string, b: string) {
@@ -255,7 +295,7 @@ export function somiglianzaNomi(a: string, b: string) {
 }
 
 export function costruisciModello(
-  csv: { anagrafiche: Riga[]; pratiche: Riga[]; documenti: Riga[]; impegni: Riga[]; movimenti: Riga[]; esportazione?: Riga[] },
+  csv: { anagrafiche: Riga[]; pratiche: Riga[]; documenti: Riga[]; impegni: Riga[]; movimenti: Riga[]; esportazione?: Riga[]; tag?: RigaTag[] },
   ordine: OrdineNomi,
   oggi: string,
   scelte: ScelteAbbinamento = {},
@@ -280,7 +320,10 @@ export function costruisciModello(
   /** stessa persona? (codice fiscale o data di nascita, se presenti in entrambi, devono coincidere) */
   const stessaPersona = (c: ClienteTS, cf: string | null, nascita: string | null) =>
     (!cf || !c.codice_fiscale || c.codice_fiscale === cf) && (!nascita || !c.data_nascita || c.data_nascita === nascita);
-  const descrivi = (c: ClienteTS) => [c.cognome + " " + c.nome, c.data_nascita ? `nato/a ${c.data_nascita}` : null, c.codice_fiscale, c.telefono ? "+" + c.telefono : null].filter(Boolean).join(" · ");
+  const descrivi = (c: ClienteTS) =>
+    [c.cognome + " " + c.nome, c.data_nascita ? `nato/a ${c.data_nascita}` : null, c.codice_fiscale, c.telefono ? "+" + c.telefono : null]
+      .filter(Boolean)
+      .join(" · ");
 
   // 1. anagrafiche del backup
   const chiaveRigaAnagrafica: (string | null)[] = [];
@@ -330,6 +373,7 @@ export function costruisciModello(
   let arricchite = 0,
     aggiunte = 0;
   const notePerNuoveDaExport: { chiave: string; testo: string }[] = [];
+  const perCodiceTS = new Map<string, string>(); // codice anagrafica TeamSystem → chiave cliente
   for (const r of csv.esportazione ?? []) {
     const cognome = v(r, "Cognome");
     const nome = v(r, "Nome");
@@ -378,7 +422,9 @@ export function costruisciModello(
     c.cap ??= v(r, "Cap");
     c.email ??= v(r, "Email")?.toLowerCase() ?? null;
     c.passaporto_numero ??= passaporto;
-    if (codiceTS && !c.note_generali?.includes("Codice anagrafica TeamSystem")) c.note_generali = [c.note_generali, `Codice anagrafica TeamSystem: ${codiceTS}`].filter(Boolean).join("\n");
+    if (codiceTS) perCodiceTS.set(codiceTS, c.chiave);
+    if (codiceTS && !c.note_generali?.includes("Codice anagrafica TeamSystem"))
+      c.note_generali = [c.note_generali, `Codice anagrafica TeamSystem: ${codiceTS}`].filter(Boolean).join("\n");
   }
   if (csv.esportazione?.length) avvisi.unshift(`File anagrafiche: ${arricchite} clienti completati, ${aggiunte} clienti aggiunti`);
 
@@ -418,7 +464,13 @@ export function costruisciModello(
     else {
       let dubbio: DubbioTS | null = null;
       if (lista.length > 1) {
-        dubbio = { nome: nominativo, base, motivo: "omonimi", candidati: lista.map((k) => ({ chiave: k, descrizione: descrivi(clienti.get(k)!) })), suggerito: lista[0] };
+        dubbio = {
+          nome: nominativo,
+          base,
+          motivo: "omonimi",
+          candidati: lista.map((k) => ({ chiave: k, descrizione: descrivi(clienti.get(k)!) })),
+          suggerito: lista[0],
+        };
       } else {
         // nomi simili tra le anagrafiche (refusi, secondo nome mancante…)
         const visti = new Set<string>();
@@ -430,7 +482,13 @@ export function costruisciModello(
           .slice(0, 3);
         if (simili.length) {
           const candidati = simili.flatMap((x) => (omonimi.get(x.b) ?? []).map((k) => ({ chiave: k, descrizione: descrivi(clienti.get(k)!) })));
-          dubbio = { nome: nominativo, base, motivo: "simile", candidati, suggerito: simili[0].s >= 0.9 && (omonimi.get(simili[0].b) ?? []).length === 1 ? omonimi.get(simili[0].b)![0] : "nuovo" };
+          dubbio = {
+            nome: nominativo,
+            base,
+            motivo: "simile",
+            candidati,
+            suggerito: simili[0].s >= 0.9 && (omonimi.get(simili[0].b) ?? []).length === 1 ? omonimi.get(simili[0].b)![0] : "nuovo",
+          };
         }
       }
       if (dubbio) dubbi.set(base, dubbio);
@@ -469,15 +527,16 @@ export function costruisciModello(
       stato,
       data_apertura: data,
       riferimento: rif || null,
-      descrizione: [
-        v(r, "Tipologia"),
-        v(r, "Autorità"),
-        v(r, "Avvocato") ? `Avvocato: ${v(r, "Avvocato")}` : null,
-        nomi.length > 1 ? `Altri clienti: ${nomi.slice(1).join(", ")}` : null,
-        statoTS && !["aperta", "chiusa", "archiviata"].includes(statoTS) ? `Stato TeamSystem: ${v(r, "Stato")}` : null,
-      ]
-        .filter(Boolean)
-        .join(" · ") || null,
+      descrizione:
+        [
+          v(r, "Tipologia"),
+          v(r, "Autorità"),
+          v(r, "Avvocato") ? `Avvocato: ${v(r, "Avvocato")}` : null,
+          nomi.length > 1 ? `Altri clienti: ${nomi.slice(1).join(", ")}` : null,
+          statoTS && !["aperta", "chiusa", "archiviata"].includes(statoTS) ? `Stato TeamSystem: ${v(r, "Stato")}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null,
       compenso: compenso > 0 ? compenso : null,
     });
     dividiAnnotazioni(r["Annotazioni"], data ?? oggi).forEach((n, i) =>
@@ -520,11 +579,16 @@ export function costruisciModello(
       tipo: /udienza|appuntamento|incontro|colloquio/.test(tipoImpegno) && data ? "appuntamento" : "attivita",
       titolo: titolo.slice(0, 200),
       data,
-      ora: v(r, "Ora")?.match(/^\d{1,2}:\d{2}/)?.[0]?.padStart(5, "0") ?? null,
+      ora:
+        v(r, "Ora")
+          ?.match(/^\d{1,2}:\d{2}/)?.[0]
+          ?.padStart(5, "0") ?? null,
       durata: Math.max(15, Math.min(480, numero(v(r, "Durata")) || 30)),
       fatto: /^evaso/i.test(v(r, "Stato") ?? ""),
       importante: !!v(r, "Importante") && !/^(no|0|false)$/i.test(v(r, "Importante")!),
-      descrizione: [v(r, "Annotazioni"), v(r, "Intestatari") ? `Assegnato in TeamSystem a: ${v(r, "Intestatari")}` : null, v(r, "Impegno")].filter(Boolean).join("\n") || null,
+      descrizione:
+        [v(r, "Annotazioni"), v(r, "Intestatari") ? `Assegnato in TeamSystem a: ${v(r, "Intestatari")}` : null, v(r, "Impegno")].filter(Boolean).join("\n") ||
+        null,
     });
   });
 
@@ -560,13 +624,92 @@ export function costruisciModello(
     });
   }
 
-  return { clienti: [...clienti.values()], pratiche: [...pratiche.values()], note, impegni, pagamenti, documenti, avvisi, dubbi: [...dubbi.values()] };
+  const tagSenzaCliente = assegnaTag(csv.tag ?? [], { clienti, omonimi, perCodiceTS, stessaPersona, avvisi });
+
+  return {
+    clienti: [...clienti.values()],
+    pratiche: [...pratiche.values()],
+    note,
+    impegni,
+    pagamenti,
+    documenti,
+    avvisi,
+    dubbi: [...dubbi.values()],
+    tagSenzaCliente,
+  };
 }
 
 export type ModelloTS = ReturnType<typeof costruisciModello>;
 
+/**
+ * File dei tag (codice anagrafica, nome, codice fiscale, tag): etichette e telefoni ai clienti del backup.
+ * Abbinamento: codice anagrafica (se c'è il file ExportAnagrafiche), poi codice fiscale, poi nome
+ * (con omonimi decide il codice fiscale; se non basta, i tag non vengono assegnati e compaiono nell'elenco).
+ * Il codice anagrafica viene annotato nelle note del cliente: serve per i prossimi aggiornamenti dei tag.
+ */
+function assegnaTag(
+  righe: RigaTag[],
+  x: {
+    clienti: Map<string, ClienteTS>;
+    omonimi: Map<string, string[]>;
+    perCodiceTS: Map<string, string>;
+    stessaPersona: (c: ClienteTS, cf: string | null, nascita: string | null) => boolean;
+    avvisi: string[];
+  },
+) {
+  if (!righe.length) return [];
+  const perCf = new Map<string, ClienteTS[]>();
+  for (const c of x.clienti.values()) if (c.codice_fiscale) perCf.set(c.codice_fiscale, [...(perCf.get(c.codice_fiscale) ?? []), c]);
+  const senza: { codice: string; nominativo: string; motivo: string; tags: string[] }[] = [];
+  const conteggio = { codice: 0, cf: 0, nome: 0 };
+  for (const t of righe) {
+    let c: ClienteTS | undefined = x.clienti.get(x.perCodiceTS.get(t.codice) ?? "");
+    if (c) conteggio.codice++;
+    if (!c && t.cf && perCf.get(t.cf)?.length === 1) {
+      c = perCf.get(t.cf)![0];
+      conteggio.cf++;
+    }
+    if (!c) {
+      const basi = [...new Set([t.nominativo, `${t.cognome} ${t.nome}`].map(chiaveNome).filter(Boolean))];
+      const candidati = [...new Set(basi.flatMap((b) => x.omonimi.get(b) ?? []))].map((k) => x.clienti.get(k)!);
+      const compatibili = candidati.filter((k) => x.stessaPersona(k, t.cf, null));
+      if (compatibili.length === 1) {
+        c = compatibili[0];
+        conteggio.nome++;
+      } else {
+        if (t.tags.length || t.telefoni.length)
+          senza.push({
+            codice: t.codice,
+            nominativo: t.nominativo,
+            motivo: compatibili.length > 1 ? "più clienti con questo nome" : "cliente non presente nel backup",
+            tags: t.tags,
+          });
+        continue;
+      }
+    }
+    const presenti = new Set((c.tags ?? []).map((e) => e.toLowerCase()));
+    c.tags = [...(c.tags ?? []), ...t.tags.filter((e) => !presenti.has(e.toLowerCase()))];
+    const telefoni = t.telefoni.filter((n) => n !== c!.telefono);
+    if (!c.telefono && telefoni.length) c.telefono = telefoni.shift()!;
+    const note = [c.note_generali];
+    if (!c.note_generali?.includes("Codice anagrafica TeamSystem")) note.push(`Codice anagrafica TeamSystem: ${t.codice}`);
+    const nuovi = telefoni.filter((n) => !c!.note_generali?.includes(n));
+    if (nuovi.length) note.push(`Altri telefoni (da TeamSystem): ${nuovi.map((n) => "+" + n).join(", ")}`);
+    c.note_generali = note.filter(Boolean).join("\n") || null;
+  }
+  x.avvisi.unshift(
+    `File dei tag: ${conteggio.codice + conteggio.cf + conteggio.nome} anagrafiche abbinate (${conteggio.codice} per codice, ${conteggio.cf} per codice fiscale, ${conteggio.nome} per nome)` +
+      (senza.length ? `, ${senza.length} con tag non assegnati (elenco qui sotto)` : ""),
+  );
+  return senza;
+}
+
 /** Abbina un file dello ZIP al cliente e alla pratica: prima da Documenti.csv, poi dal numero della cartella. */
-export function abbinaDocumento(modello: { documenti: Map<string, DocInfo>; pratiche: PraticaTS[] }, percorso: string, praticaPerCodice: Map<string, PraticaTS>) {
+export function abbinaDocumento(
+  modello: { documenti: Map<string, DocInfo>; pratiche: PraticaTS[] },
+  percorso: string,
+  praticaPerCodice: Map<string, PraticaTS>,
+) {
   const p = leggiPercorsoDocumento(percorso);
   if (!p) return null;
   const info = modello.documenti.get(p.codice);
@@ -578,16 +721,38 @@ export function abbinaDocumento(modello: { documenti: Map<string, DocInfo>; prat
 // ---------------------------------------------------------------------
 // Smistamento dei documenti nelle cartelle del cliente (dal nome del file)
 // ---------------------------------------------------------------------
-export const CARTELLE_STANDARD = ["Documenti di identità", "Permesso di soggiorno", "Lavoro e reddito", "Famiglia", "Pratiche e istanze", "Ricevute e pagamenti"] as const;
+export const CARTELLE_STANDARD = [
+  "Documenti di identità",
+  "Permesso di soggiorno",
+  "Lavoro e reddito",
+  "Famiglia",
+  "Pratiche e istanze",
+  "Ricevute e pagamenti",
+] as const;
 export type CartellaStandard = (typeof CARTELLE_STANDARD)[number];
 
 const REGOLE: [RegExp, CartellaStandard][] = [
-  [/passaport|passport|carta.?(d.?)?identit|\bc\.?i\.?\b|\bcie\b|patente|codice.?fiscale|tessera.?sanitaria|document[oi].?(d.?)?identit/i, "Documenti di identità"],
-  [/permesso|\bpds\b|\bp\.?s\.?\b|carta.?di.?soggiorno|titolo.?di.?soggiorno|\bkit\b|cedolino|impronte|fotosegnalament|ricevuta.?poste|questura/i, "Permesso di soggiorno"],
-  [/busta|buste|\bcud\b|\bcu\b|\b730\b|unilav|contratto.?(di.?)?lavoro|assunzion|lettera.?(di.?)?licenziament|\bf24\b|inps|reddit|estratto.?conto|\bisee\b|\bdurc\b|visura/i, "Lavoro e reddito"],
-  [/nascita|matrimonio|stato.?(di.?)?famiglia|\bmorte\b|decesso|divorzio|figli|coniuge|parentela|cittadinanza|avo.?italiano|discendenza|naturalizzazion/i, "Famiglia"],
+  [
+    /passaport|passport|carta.?(d.?)?identit|\bc\.?i\.?\b|\bcie\b|patente|codice.?fiscale|tessera.?sanitaria|document[oi].?(d.?)?identit/i,
+    "Documenti di identità",
+  ],
+  [
+    /permesso|\bpds\b|\bp\.?s\.?\b|carta.?di.?soggiorno|titolo.?di.?soggiorno|\bkit\b|cedolino|impronte|fotosegnalament|ricevuta.?poste|questura/i,
+    "Permesso di soggiorno",
+  ],
+  [
+    /busta|buste|\bcud\b|\bcu\b|\b730\b|unilav|contratto.?(di.?)?lavoro|assunzion|lettera.?(di.?)?licenziament|\bf24\b|inps|reddit|estratto.?conto|\bisee\b|\bdurc\b|visura/i,
+    "Lavoro e reddito",
+  ],
+  [
+    /nascita|matrimonio|stato.?(di.?)?famiglia|\bmorte\b|decesso|divorzio|figli|coniuge|parentela|cittadinanza|avo.?italiano|discendenza|naturalizzazion/i,
+    "Famiglia",
+  ],
   [/fattur|bonifico|pagament|parcella|quietanza|bollettin|\bricevuta.?(di.?)?pagamento|marca.?da.?bollo|contribut/i, "Ricevute e pagamenti"],
-  [/\bpec\b|accettazione|consegna|ricevuta|decreto|sentenza|ricorso|citazione|ordinanza|memoria|procura|mandato|istanza|diffida|nulla.?osta|idoneit|alloggi|ospitalit|ospitante|domanda|richiesta|convocazion|prefettura|sportello.?unico|tribunale|udienza/i, "Pratiche e istanze"],
+  [
+    /\bpec\b|accettazione|consegna|ricevuta|decreto|sentenza|ricorso|citazione|ordinanza|memoria|procura|mandato|istanza|diffida|nulla.?osta|idoneit|alloggi|ospitalit|ospitante|domanda|richiesta|convocazion|prefettura|sportello.?unico|tribunale|udienza/i,
+    "Pratiche e istanze",
+  ],
 ];
 
 /** Cartella suggerita dal nome del file e dal titolo, oppure null se non è chiaro (lo decide l'AI o va in «TeamSystem»). */
@@ -600,5 +765,8 @@ export function cartellaDaNome(nome: string, titolo?: string | null): CartellaSt
 /** Documenti da cui l'AI può leggere i dati anagrafici (passaporti, permessi, carte d'identità). */
 export function documentoDiIdentita(nome: string, titolo?: string | null) {
   const testo = `${titolo ?? ""} ${nome}`.replace(/[_.-]+/g, " ");
-  return /passaport|passport|permesso|\bpds\b|carta.?di.?soggiorno|titolo.?di.?soggiorno|carta.?(d.?)?identit|\bcie\b/i.test(testo) && /\.(pdf|jpe?g|png|webp)_?$/i.test(nome);
+  return (
+    /passaport|passport|permesso|\bpds\b|carta.?di.?soggiorno|titolo.?di.?soggiorno|carta.?(d.?)?identit|\bcie\b/i.test(testo) &&
+    /\.(pdf|jpe?g|png|webp)_?$/i.test(nome)
+  );
 }

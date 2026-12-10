@@ -39,7 +39,11 @@ async function leggiMappa(
   const mappa: Mappa = {};
   if (tabella === "folders") return mappa;
   for (let i = 0; i < codici.length; i += 150) {
-    const { data, error } = await supabase.from(tabella).select("id, codice_esterno").eq("office_id", officeId).in("codice_esterno", codici.slice(i, i + 150));
+    const { data, error } = await supabase
+      .from(tabella)
+      .select("id, codice_esterno")
+      .eq("office_id", officeId)
+      .in("codice_esterno", codici.slice(i, i + 150));
     if (error) throw error;
     for (const r of data ?? []) if (r.codice_esterno) mappa[r.codice_esterno] = r.id;
   }
@@ -65,12 +69,20 @@ export async function tsClienti(officeId: string, clienti: ClienteTS[]): Promise
       telefono: c.telefono,
       email: c.email,
       note_generali: c.note_generali,
-      tags: c.soloDaPratiche ? ["importato", "da completare"] : ["importato"],
+      tags: [...(c.soloDaPratiche ? ["importato", "da completare"] : ["importato"]), ...(c.tags ?? [])],
       created_by: p.id,
     }));
     const { error, count } = await supabase.from("clients").upsert(righe, { onConflict: "office_id,codice_esterno", ignoreDuplicates: true, count: "exact" });
     if (error) return { errore: error.message };
-    return { mappa: await leggiMappa(supabase, "clients", officeId, righe.map((r) => r.codice_esterno)), inseriti: count ?? 0 };
+    return {
+      mappa: await leggiMappa(
+        supabase,
+        "clients",
+        officeId,
+        righe.map((r) => r.codice_esterno),
+      ),
+      inseriti: count ?? 0,
+    };
   } catch (e) {
     return errore(e);
   }
@@ -95,7 +107,15 @@ export async function tsPratiche(officeId: string, pratiche: PraticaTS[], client
       }));
     const { error, count } = await supabase.from("cases").upsert(righe, { onConflict: "office_id,codice_esterno", ignoreDuplicates: true, count: "exact" });
     if (error) return { errore: error.message };
-    return { mappa: await leggiMappa(supabase, "cases", officeId, righe.map((r) => r.codice_esterno)), inseriti: count ?? 0 };
+    return {
+      mappa: await leggiMappa(
+        supabase,
+        "cases",
+        officeId,
+        righe.map((r) => r.codice_esterno),
+      ),
+      inseriti: count ?? 0,
+    };
   } catch (e) {
     return errore(e);
   }
@@ -117,7 +137,9 @@ export async function tsNote(officeId: string, note: NotaTS[], clienti: Mappa, p
         origine: "sistema" as const,
         author_id: p.id,
       }));
-    const { error, count } = await supabase.from("client_notes").upsert(righe, { onConflict: "office_id,codice_esterno", ignoreDuplicates: true, count: "exact" });
+    const { error, count } = await supabase
+      .from("client_notes")
+      .upsert(righe, { onConflict: "office_id,codice_esterno", ignoreDuplicates: true, count: "exact" });
     return error ? { errore: error.message } : { inseriti: count ?? 0 };
   } catch (e) {
     return errore(e);
@@ -283,7 +305,10 @@ export async function tsDocumentiPresenti(officeId: string, codici: string[]): P
         .from("documents")
         .select("codice_esterno")
         .eq("office_id", officeId)
-        .in("codice_esterno", codici.slice(i, i + 200).map((c) => "ts:" + c));
+        .in(
+          "codice_esterno",
+          codici.slice(i, i + 200).map((c) => "ts:" + c),
+        );
       if (error) return { errore: error.message };
       for (const d of data ?? []) presenti.push(d.codice_esterno!.slice(3));
     }
@@ -295,7 +320,18 @@ export async function tsDocumentiPresenti(officeId: string, codici: string[]): P
 
 export async function tsRegistraDocumenti(
   officeId: string,
-  documenti: { codice: string; clientId: string; caseId: string | null; folderId: string | null; nome: string; storagePath: string; mime: string; dimensione: number; titolo: string | null; riepilogo: string | null }[],
+  documenti: {
+    codice: string;
+    clientId: string;
+    caseId: string | null;
+    folderId: string | null;
+    nome: string;
+    storagePath: string;
+    mime: string;
+    dimensione: number;
+    titolo: string | null;
+    riepilogo: string | null;
+  }[],
 ): Promise<Esito<null>> {
   try {
     const { p, supabase } = await autorizza(officeId);
@@ -340,7 +376,10 @@ export async function tsEtichette(officeId: string, voci: { id: string; tags: st
 const erroreAi = (e: unknown) => ({ errore: e instanceof AiNonConfigurata ? "AI non configurata" : e instanceof Error ? e.message : "Errore AI" });
 
 /** Cartella per ogni documento ricavata dal solo nome del file (non legge il contenuto). */
-export async function tsClassificaDocumenti(officeId: string, voci: { codice: string; nome: string; titolo: string | null }[]): Promise<{ cartelle?: Record<string, string>; errore?: string }> {
+export async function tsClassificaDocumenti(
+  officeId: string,
+  voci: { codice: string; nome: string; titolo: string | null }[],
+): Promise<{ cartelle?: Record<string, string>; errore?: string }> {
   try {
     await autorizza(officeId);
     return { cartelle: await classificaNomiDocumenti(voci.slice(0, 400)) };
@@ -349,14 +388,19 @@ export async function tsClassificaDocumenti(officeId: string, voci: { codice: st
   }
 }
 
-export async function tsSuggerisciAbbinamenti(officeId: string, dubbi: DubbioTS[]): Promise<{ scelte?: Record<string, { scelta: string; certo: boolean }>; errore?: string }> {
+export async function tsSuggerisciAbbinamenti(
+  officeId: string,
+  dubbi: DubbioTS[],
+): Promise<{ scelte?: Record<string, { scelta: string; certo: boolean }>; errore?: string }> {
   try {
     await autorizza(officeId);
     const r = await suggerisciAbbinamenti(dubbi.slice(0, 80));
     const valide = new Map(dubbi.map((d) => [d.base, new Set(d.candidati.map((c) => c.chiave))]));
     return {
       scelte: Object.fromEntries(
-        r.filter((x) => valide.has(x.base) && (x.scelta === "nuovo" || valide.get(x.base)!.has(x.scelta))).map((x) => [x.base, { scelta: x.scelta, certo: x.certo }]),
+        r
+          .filter((x) => valide.has(x.base) && (x.scelta === "nuovo" || valide.get(x.base)!.has(x.scelta)))
+          .map((x) => [x.base, { scelta: x.scelta, certo: x.certo }]),
       ),
     };
   } catch (e) {
@@ -364,12 +408,34 @@ export async function tsSuggerisciAbbinamenti(officeId: string, dubbi: DubbioTS[
   }
 }
 
-const CAMPI_ANAGRAFICI = ["codice_fiscale", "data_nascita", "luogo_nascita", "cittadinanza", "sesso", "passaporto_numero", "passaporto_scadenza", "permesso_tipo", "permesso_numero", "permesso_scadenza"] as const;
+const CAMPI_ANAGRAFICI = [
+  "codice_fiscale",
+  "data_nascita",
+  "luogo_nascita",
+  "cittadinanza",
+  "sesso",
+  "passaporto_numero",
+  "passaporto_scadenza",
+  "permesso_tipo",
+  "permesso_numero",
+  "permesso_scadenza",
+] as const;
 type CampoAnagrafico = (typeof CAMPI_ANAGRAFICI)[number];
-export type PropostaDati = { clientId: string; documento: string; tipo: string; campi: Partial<Record<CampoAnagrafico, { attuale: string | null; nuovo: string }>> };
+export type PropostaDati = {
+  clientId: string;
+  documento: string;
+  tipo: string;
+  campi: Partial<Record<CampoAnagrafico, { attuale: string | null; nuovo: string }>>;
+};
 
 /** Legge un passaporto/permesso con l'AI e propone i dati che mancano o sono più recenti di quelli in anagrafica. */
-export async function tsLeggiDocumento(officeId: string, clientId: string, nomeDocumento: string, mime: string, base64: string): Promise<{ proposta?: PropostaDati | null; errore?: string }> {
+export async function tsLeggiDocumento(
+  officeId: string,
+  clientId: string,
+  nomeDocumento: string,
+  mime: string,
+  base64: string,
+): Promise<{ proposta?: PropostaDati | null; errore?: string }> {
   try {
     const { supabase } = await autorizza(officeId);
     if (!mimeSupportatoDaAi(mime)) return { proposta: null };
@@ -419,7 +485,11 @@ export async function tsCartelleStandard(officeId: string, richieste: { clientId
     const clientIds = [...new Set(richieste.map((r) => r.clientId))];
     const esistenti = new Map<string, string>();
     for (let i = 0; i < clientIds.length; i += 100) {
-      const { data } = await supabase.from("folders").select("id, client_id, nome").in("client_id", clientIds.slice(i, i + 100)).is("parent_id", null);
+      const { data } = await supabase
+        .from("folders")
+        .select("id, client_id, nome")
+        .in("client_id", clientIds.slice(i, i + 100))
+        .is("parent_id", null);
       for (const f of data ?? []) esistenti.set(`${f.client_id}|${f.nome.toLowerCase()}`, f.id);
     }
     for (const r of richieste) {
@@ -429,7 +499,9 @@ export async function tsCartelleStandard(officeId: string, richieste: { clientId
       if (!id) {
         const ins = await supabase.from("folders").insert({ client_id: r.clientId, office_id: SEGNAPOSTO, nome: r.nome }).select("id").single();
         if (ins.error && ins.error.code !== "23505") return { errore: ins.error.message };
-        id = ins.data?.id ?? (await supabase.from("folders").select("id").eq("client_id", r.clientId).is("parent_id", null).ilike("nome", r.nome).single()).data?.id;
+        id =
+          ins.data?.id ??
+          (await supabase.from("folders").select("id").eq("client_id", r.clientId).is("parent_id", null).ilike("nome", r.nome).single()).data?.id;
         if (id) esistenti.set(`${r.clientId}|${r.nome.toLowerCase()}`, id);
       }
       if (id) mappa[k] = id;

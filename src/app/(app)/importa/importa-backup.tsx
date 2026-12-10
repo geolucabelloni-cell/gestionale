@@ -5,8 +5,32 @@ import Papa from "papaparse";
 import { BlobReader, BlobWriter, TextWriter, ZipReader, configure, type Entry, type FileEntry } from "@zip.js/zip.js";
 import { Archive, CheckCircle2, Pause, Play, AlertTriangle, Database, FileStack, Sparkles } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { abbinaDocumento, cartellaDaNome, costruisciModello, daEscludere, isRicevutaPec, tipoMime, type ModelloTS, type OrdineNomi, type Riga, type ScelteAbbinamento } from "@/lib/teamsystem";
-import { tsCartelle, tsCartelleStandard, tsClassificaDocumenti, tsClienti, tsCollegaDocumentiPratiche, tsDocumentiPresenti, tsImpegni, tsNote, tsPagamenti, tsPratiche, tsRegistraDocumenti } from "./teamsystem-actions";
+import {
+  abbinaDocumento,
+  cartellaDaNome,
+  costruisciModello,
+  daEscludere,
+  isRicevutaPec,
+  tipoMime,
+  type ModelloTS,
+  type OrdineNomi,
+  type Riga,
+  type ScelteAbbinamento,
+} from "@/lib/teamsystem";
+import { leggiFileTag, type RigaTag } from "@/lib/tag-teamsystem";
+import {
+  tsCartelle,
+  tsCartelleStandard,
+  tsClassificaDocumenti,
+  tsClienti,
+  tsCollegaDocumentiPratiche,
+  tsDocumentiPresenti,
+  tsImpegni,
+  tsNote,
+  tsPagamenti,
+  tsPratiche,
+  tsRegistraDocumenti,
+} from "./teamsystem-actions";
 import { SezioneDatiDocumenti, SezioneDubbi, SezioneRiassunti } from "./sezioni-ai";
 
 configure({ useWebWorkers: false });
@@ -15,10 +39,24 @@ const FOGLI = ["Anagrafiche", "Pratiche", "Documenti", "Impegni", "Movimenti"] a
 const MAX_FILE = 50 * 1024 * 1024;
 const PARALLELI = 4;
 type Mappa = Record<string, string>;
-export type DocDaCaricare = { entry: FileEntry; codice: string; nome: string; chiaveCliente: string; codicePratica: string | null; titolo: string | null; dimensione: number };
+export type DocDaCaricare = {
+  entry: FileEntry;
+  codice: string;
+  nome: string;
+  chiaveCliente: string;
+  codicePratica: string | null;
+  titolo: string | null;
+  dimensione: number;
+};
 
 const mb = (b: number) => (b / 1024 / 1024).toLocaleString("it-IT", { maximumFractionDigits: 0 }) + " MB";
-const nomeSicuro = (n: string) => n.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-zA-Z0-9._ -]/g, "").replace(/\s+/g, "_").slice(0, 120) || "file";
+const nomeSicuro = (n: string) =>
+  n
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-zA-Z0-9._ -]/g, "")
+    .replace(/\s+/g, "_")
+    .slice(0, 120) || "file";
 const oggi = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
 
 async function leggiCsv(entry: FileEntry): Promise<Riga[]> {
@@ -35,6 +73,7 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
   const [ordine, setOrdine] = useState<OrdineNomi>("cognome_nome");
   const [saltaPec, setSaltaPec] = useState(false);
   const [esportazione, setEsportazione] = useState<{ nome: string; righe: Riga[] } | null>(null);
+  const [fileTag, setFileTag] = useState<{ nome: string; righe: RigaTag[]; errore?: string } | null>(null);
   const [scelte, setScelte] = useState<ScelteAbbinamento>({});
   const [smista, setSmista] = useState(true);
   const [smistaAi, setSmistaAi] = useState(aiAttiva);
@@ -44,7 +83,16 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
   const [mappe, setMappe] = useState<{ clienti: Mappa; pratiche: Mappa } | null>(null);
   const [esitoDati, setEsitoDati] = useState<string | null>(null);
   const [scartati, setScartati] = useState<string[]>([]);
-  const [docProgresso, setDocProgresso] = useState<{ fatti: number; totale: number; byte: number; byteTotali: number; saltati: number; errori: string[]; inizio: number; aggiornato: number } | null>(null);
+  const [docProgresso, setDocProgresso] = useState<{
+    fatti: number;
+    totale: number;
+    byte: number;
+    byteTotali: number;
+    saltati: number;
+    errori: string[];
+    inizio: number;
+    aggiornato: number;
+  } | null>(null);
   const [inCorso, setInCorso] = useState(false);
   const pausa = useRef(false);
   const [inPausa, setInPausa] = useState(false);
@@ -53,13 +101,21 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
     () =>
       csv
         ? costruisciModello(
-            { anagrafiche: csv.Anagrafiche, pratiche: csv.Pratiche, documenti: csv.Documenti, impegni: csv.Impegni, movimenti: csv.Movimenti, esportazione: esportazione?.righe },
+            {
+              anagrafiche: csv.Anagrafiche,
+              pratiche: csv.Pratiche,
+              documenti: csv.Documenti,
+              impegni: csv.Impegni,
+              movimenti: csv.Movimenti,
+              esportazione: esportazione?.righe,
+              tag: fileTag?.righe,
+            },
             ordine,
             oggi(),
             scelte,
           )
         : null,
-    [csv, ordine, esportazione, scelte],
+    [csv, ordine, esportazione, fileTag, scelte],
   );
 
   const documenti = useMemo(() => {
@@ -89,7 +145,15 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         pec++;
         if (saltaPec) continue;
       }
-      abbinati.push({ entry: e, codice: a.codice, nome: a.nome, chiaveCliente: a.chiaveCliente, codicePratica: a.codicePratica, titolo: a.titolo, dimensione: e.uncompressedSize });
+      abbinati.push({
+        entry: e,
+        codice: a.codice,
+        nome: a.nome,
+        chiaveCliente: a.chiaveCliente,
+        codicePratica: a.codicePratica,
+        titolo: a.titolo,
+        dimensione: e.uncompressedSize,
+      });
     }
     return { abbinati, pec, esclusi, orfani, troppoGrandi, byte: abbinati.reduce((s, d) => s + d.dimensione, 0) };
   }, [modello, voci, saltaPec]);
@@ -166,13 +230,48 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
     setScartati([]);
     const scarti: string[] = [];
     try {
-      const c = await aBlocchi(modello.clienti, 400, "Clienti", (x) => x.nominativo, (b) => tsClienti(sede, b), scarti);
+      const c = await aBlocchi(
+        modello.clienti,
+        400,
+        "Clienti",
+        (x) => x.nominativo,
+        (b) => tsClienti(sede, b),
+        scarti,
+      );
       const clienti = c.mappa;
-      const p = await aBlocchi(modello.pratiche, 400, "Pratiche", (x) => `pratica ${x.codice}`, (b) => tsPratiche(sede, b, clienti), scarti);
+      const p = await aBlocchi(
+        modello.pratiche,
+        400,
+        "Pratiche",
+        (x) => `pratica ${x.codice}`,
+        (b) => tsPratiche(sede, b, clienti),
+        scarti,
+      );
       const pratiche = p.mappa;
-      const n = await aBlocchi(modello.note, 500, "Diario", (x) => `nota del ${x.data}`, (b) => tsNote(sede, b, clienti, pratiche), scarti);
-      const i = await aBlocchi(modello.impegni, 500, "Impegni", (x) => x.titolo, (b) => tsImpegni(sede, b, clienti, pratiche), scarti);
-      const g = await aBlocchi(modello.pagamenti, 100, "Pagamenti", (x) => `${x.importo} € del ${x.data}`, (b) => tsPagamenti(sede, b, clienti, pratiche), scarti);
+      const n = await aBlocchi(
+        modello.note,
+        500,
+        "Diario",
+        (x) => `nota del ${x.data}`,
+        (b) => tsNote(sede, b, clienti, pratiche),
+        scarti,
+      );
+      const i = await aBlocchi(
+        modello.impegni,
+        500,
+        "Impegni",
+        (x) => x.titolo,
+        (b) => tsImpegni(sede, b, clienti, pratiche),
+        scarti,
+      );
+      const g = await aBlocchi(
+        modello.pagamenti,
+        100,
+        "Pagamenti",
+        (x) => `${x.importo} € del ${x.data}`,
+        (b) => tsPagamenti(sede, b, clienti, pratiche),
+        scarti,
+      );
       setMappe({ clienti, pratiche });
       setEsitoDati(
         `Fatto: ${c.inseriti} clienti nuovi, ${Object.keys(pratiche).length} pratiche, ${n.inseriti} note, ${i.inseriti} impegni, ${g.inseriti} pagamenti (quelli già importati in precedenza sono stati saltati)${scarti.length ? `. ${scarti.length} righe con dati non validi sono state saltate: vedi l'elenco.` : "."}`,
@@ -207,7 +306,10 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
     setStato("Controllo dei documenti già importati…");
     const presenti = new Set<string>();
     for (let i = 0; i < tutti.length; i += 1000) {
-      const r = await tsDocumentiPresenti(sede, tutti.slice(i, i + 1000).map((d) => d.codice));
+      const r = await tsDocumentiPresenti(
+        sede,
+        tutti.slice(i, i + 1000).map((d) => d.codice),
+      );
       if (r.errore) {
         setErrore(r.errore);
         setInCorso(false);
@@ -229,8 +331,13 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
       }
       if (smistaAi && aiAttiva && incerti.length) {
         for (let i = 0; i < incerti.length && !pausa.current; i += 400) {
-          setStato(`L'AI sta smistando i documenti dal nome: ${Math.min(i + 400, incerti.length).toLocaleString("it-IT")} di ${incerti.length.toLocaleString("it-IT")}`);
-          const r = await tsClassificaDocumenti(sede, incerti.slice(i, i + 400).map((d) => ({ codice: d.codice, nome: d.nome, titolo: d.titolo })));
+          setStato(
+            `L'AI sta smistando i documenti dal nome: ${Math.min(i + 400, incerti.length).toLocaleString("it-IT")} di ${incerti.length.toLocaleString("it-IT")}`,
+          );
+          const r = await tsClassificaDocumenti(
+            sede,
+            incerti.slice(i, i + 400).map((d) => ({ codice: d.codice, nome: d.nome, titolo: d.titolo })),
+          );
           if (r.errore) {
             setErrore(`Smistamento AI non disponibile (${r.errore}): i documenti non riconosciuti andranno nella cartella «TeamSystem».`);
             break;
@@ -242,7 +349,16 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         }
       }
     }
-    const prog = { fatti: tutti.length - coda.length, totale: tutti.length, byte: 0, byteTotali: coda.reduce((s, d) => s + d.dimensione, 0), saltati: 0, errori: [] as string[], inizio: Date.now(), aggiornato: Date.now() };
+    const prog = {
+      fatti: tutti.length - coda.length,
+      totale: tutti.length,
+      byte: 0,
+      byteTotali: coda.reduce((s, d) => s + d.dimensione, 0),
+      saltati: 0,
+      errori: [] as string[],
+      inizio: Date.now(),
+      aggiornato: Date.now(),
+    };
     setDocProgresso({ ...prog });
     setStato(null);
     if (pausa.current) {
@@ -269,11 +385,20 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         const destinazione = (d: DocDaCaricare) => {
           const c = cartellaDi.get(d.codice);
           const clientId = mappe.clienti["ts:" + d.chiaveCliente];
-          return c && c !== "TeamSystem" ? { std: true as const, chiave: `${clientId}|${c}`, clientId, nome: c } : { std: false as const, chiave: `${d.chiaveCliente}|${d.codicePratica ?? ""}`, clientId, nomePratica: d.codicePratica ? `Pratica ${d.codicePratica}` : null };
+          return c && c !== "TeamSystem"
+            ? { std: true as const, chiave: `${clientId}|${c}`, clientId, nome: c }
+            : {
+                std: false as const,
+                chiave: `${d.chiaveCliente}|${d.codicePratica ?? ""}`,
+                clientId,
+                nomePratica: d.codicePratica ? `Pratica ${d.codicePratica}` : null,
+              };
         };
         const dest = blocco.map(destinazione).filter((x) => !cartelle[x.chiave]);
         const std = dest.filter((x) => x.std).map((x) => ({ clientId: x.clientId, nome: (x as { nome: string }).nome }));
-        const ts = dest.filter((x) => !x.std).map((x) => ({ clientId: x.clientId, chiave: x.chiave, nomePratica: (x as { nomePratica: string | null }).nomePratica }));
+        const ts = dest
+          .filter((x) => !x.std)
+          .map((x) => ({ clientId: x.clientId, chiave: x.chiave, nomePratica: (x as { nomePratica: string | null }).nomePratica }));
         if (std.length) {
           const r = await tsCartelleStandard(sede, std);
           if (r.errore) prog.errori.push("Cartelle: " + r.errore);
@@ -323,7 +448,9 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
     // blocca lo spegnimento dello schermo durante il caricamento, se il browser lo consente
     let blocco: { release: () => Promise<void> } | null = null;
     try {
-      blocco = await (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request("screen") ?? null;
+      blocco =
+        (await (navigator as Navigator & { wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> } }).wakeLock?.request("screen")) ??
+        null;
     } catch {
       /* non disponibile */
     }
@@ -348,7 +475,9 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         <h2 className="flex items-center gap-2 font-semibold">
           <Archive size={18} /> 1. Scegli il file ZIP del backup
         </h2>
-        <p className="text-sm text-slate-600">Non serve estrarlo: il gestionale legge direttamente lo ZIP dal tuo computer, che deve restare acceso con questa pagina aperta fino alla fine.</p>
+        <p className="text-sm text-slate-600">
+          Non serve estrarlo: il gestionale legge direttamente lo ZIP dal tuo computer, che deve restare acceso con questa pagina aperta fino alla fine.
+        </p>
         {sedi.length > 1 && (
           <div className="max-w-sm">
             <label className="label">Sede in cui importare</label>
@@ -367,7 +496,9 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         </label>
         <div className="rounded-lg bg-slate-50 p-3 text-sm">
           <div className="font-medium">Facoltativo: file anagrafiche esportato da TeamSystem (ExportAnagrafiche.csv)</div>
-          <p className="text-xs text-slate-500">Completa i clienti con cognome e nome separati, sesso, documento d&apos;identità e codice anagrafica di TeamSystem.</p>
+          <p className="text-xs text-slate-500">
+            Completa i clienti con cognome e nome separati, sesso, documento d&apos;identità e codice anagrafica di TeamSystem.
+          </p>
           <label className={`btn-secondary mt-2 cursor-pointer py-1 text-xs ${inCorso || mappe ? "pointer-events-none opacity-50" : ""}`}>
             {esportazione ? `${esportazione.nome}: ${esportazione.righe.length} anagrafiche` : "Scegli il file .csv"}
             <input
@@ -378,10 +509,40 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
                 const f = e.target.files?.[0];
                 if (!f) return;
                 const testo = await f.text();
-                setEsportazione({ nome: f.name, righe: Papa.parse<Riga>(testo, { header: true, delimiter: ";", skipEmptyLines: "greedy", transformHeader: (h) => h.replace(/^\uFEFF/, "").trim() }).data });
+                setEsportazione({
+                  nome: f.name,
+                  righe: Papa.parse<Riga>(testo, {
+                    header: true,
+                    delimiter: ";",
+                    skipEmptyLines: "greedy",
+                    transformHeader: (h) => h.replace(/^\uFEFF/, "").trim(),
+                  }).data,
+                });
               }}
             />
           </label>
+        </div>
+        <div className="rounded-lg bg-slate-50 p-3 text-sm">
+          <div className="font-medium">Facoltativo: file dei tag esportato da TeamSystem (tag_teamsystem.csv)</div>
+          <p className="text-xs text-slate-500">
+            Colonne «Codice anagrafica; Denominazione; Cognome; Nome; Codice fiscale; Tag». I codici dello studio (es. 2770SS) e gli altri tag diventano
+            etichette del cliente; i numeri di telefono completano il telefono mancante o vanno nelle note.
+          </p>
+          <label className={`btn-secondary mt-2 cursor-pointer py-1 text-xs ${inCorso || mappe ? "pointer-events-none opacity-50" : ""}`}>
+            {fileTag ? `${fileTag.nome}: ${fileTag.righe.length} anagrafiche con tag` : "Scegli il file .csv"}
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                const r = leggiFileTag(await f.text());
+                setFileTag({ nome: f.name, righe: r.righe, errore: r.errore });
+              }}
+            />
+          </label>
+          {fileTag?.errore && <p className="mt-1 text-xs text-red-600">{fileTag.errore}</p>}
         </div>
         {stato && <p className="animate-pulse text-sm text-brand-700">{stato}</p>}
         {errore && <p className="text-sm text-red-600">{errore}</p>}
@@ -407,11 +568,16 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
           </div>
           <ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">
             <li>
-              {modello.clienti.filter((c) => c.daCodiceFiscale).length} nomi divisi in cognome/nome grazie al codice fiscale; {modello.clienti.filter((c) => !c.daCodiceFiscale).length} secondo l&apos;ordine scelto qui sotto.
+              {modello.clienti.filter((c) => c.daCodiceFiscale).length} nomi divisi in cognome/nome grazie al codice fiscale;{" "}
+              {modello.clienti.filter((c) => !c.daCodiceFiscale).length} secondo l&apos;ordine scelto qui sotto.
             </li>
-            <li>{modello.clienti.filter((c) => c.soloDaPratiche).length} clienti presenti solo nelle pratiche (senza anagrafica): saranno creati con l&apos;etichetta «da completare».</li>
             <li>
-              Documenti: {mb(documenti.byte)} da caricare · {documenti.pec} ricevute PEC · {documenti.orfani} senza cliente (non importati) · {documenti.esclusi} file di sistema esclusi
+              {modello.clienti.filter((c) => c.soloDaPratiche).length} clienti presenti solo nelle pratiche (senza anagrafica): saranno creati con
+              l&apos;etichetta «da completare».
+            </li>
+            <li>
+              Documenti: {mb(documenti.byte)} da caricare · {documenti.pec} ricevute PEC · {documenti.orfani} senza cliente (non importati) ·{" "}
+              {documenti.esclusi} file di sistema esclusi
               {documenti.troppoGrandi > 0 && ` · ${documenti.troppoGrandi} oltre 50 MB (esclusi)`}
             </li>
           </ul>
@@ -420,10 +586,12 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
             <fieldset className="space-y-1">
               <legend className="label">Nomi senza codice fiscale</legend>
               <label className="flex items-center gap-2">
-                <input type="radio" checked={ordine === "cognome_nome"} onChange={() => setOrdine("cognome_nome")} disabled={!!mappe} /> COGNOME NOME (es. «GASHI ARDIONIS»)
+                <input type="radio" checked={ordine === "cognome_nome"} onChange={() => setOrdine("cognome_nome")} disabled={!!mappe} /> COGNOME NOME (es.
+                «GASHI ARDIONIS»)
               </label>
               <label className="flex items-center gap-2">
-                <input type="radio" checked={ordine === "nome_cognome"} onChange={() => setOrdine("nome_cognome")} disabled={!!mappe} /> Nome Cognome (es. «Noureddine Aabdou»)
+                <input type="radio" checked={ordine === "nome_cognome"} onChange={() => setOrdine("nome_cognome")} disabled={!!mappe} /> Nome Cognome (es.
+                «Noureddine Aabdou»)
               </label>
             </fieldset>
             <label className="flex items-start gap-2">
@@ -461,6 +629,32 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
               </tbody>
             </table>
           </details>
+          {fileTag && (
+            <div className="rounded-lg border border-slate-200 p-3 text-sm">
+              <div className="font-medium">Tag da TeamSystem</div>
+              <p className="text-slate-600">{modello.avvisi.find((a) => a.startsWith("File dei tag"))}</p>
+              <p className="text-xs text-slate-500">
+                Esempi:{" "}
+                {modello.clienti
+                  .filter((c) => c.tags?.length)
+                  .slice(0, 4)
+                  .map((c) => `${c.cognome} ${c.nome} → ${c.tags!.join(", ")}`)
+                  .join(" · ")}
+              </p>
+              {modello.tagSenzaCliente.length > 0 && (
+                <details className="mt-1 text-amber-800">
+                  <summary className="cursor-pointer">{modello.tagSenzaCliente.length} anagrafiche con tag non assegnati</summary>
+                  <ul className="mt-1 max-h-48 overflow-auto text-xs">
+                    {modello.tagSenzaCliente.map((t) => (
+                      <li key={t.codice}>
+                        {t.codice} · {t.nominativo} · {t.tags.join(", ") || "solo telefono"} — {t.motivo}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
           {modello.avvisi.length > 0 && (
             <details className="text-sm text-amber-800">
               <summary className="cursor-pointer">{modello.avvisi.length} avvisi</summary>
@@ -481,7 +675,9 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
           <h2 className="flex items-center gap-2 font-semibold">
             <Database size={18} /> 3. Importa i dati
           </h2>
-          <p className="text-sm text-slate-600">Clienti, pratiche, diario, impegni e pagamenti. Richiede pochi minuti. Si può ripetere: ciò che è già stato importato viene saltato.</p>
+          <p className="text-sm text-slate-600">
+            Clienti, pratiche, diario, impegni e pagamenti. Richiede pochi minuti. Si può ripetere: ciò che è già stato importato viene saltato.
+          </p>
           {esitoDati && (
             <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
               <CheckCircle2 size={15} className="mr-1 inline" /> {esitoDati}
@@ -509,8 +705,9 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
             <FileStack size={18} /> 4. Importa i documenti
           </h2>
           <p className="text-sm text-slate-600">
-            {documenti.abbinati.length.toLocaleString("it-IT")} file ({mb(documenti.byte)}) nella cartella «TeamSystem» di ogni cliente, una sottocartella per pratica. Dipende dalla velocità della connessione:
-            può richiedere alcune ore. Puoi mettere in pausa, chiudere e riprendere un altro giorno (prima ripeti il passo 3): i file già caricati vengono saltati.
+            {documenti.abbinati.length.toLocaleString("it-IT")} file ({mb(documenti.byte)}) nella cartella «TeamSystem» di ogni cliente, una sottocartella per
+            pratica. Dipende dalla velocità della connessione: può richiedere alcune ore. Puoi mettere in pausa, chiudere e riprendere un altro giorno (prima
+            ripeti il passo 3): i file già caricati vengono saltati.
           </p>
           {!mappe && <p className="text-sm text-amber-700">Prima completa il passo 3.</p>}
           <div className="space-y-1 text-sm">
@@ -524,7 +721,13 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
             </label>
             {smista && (
               <label className="ml-6 flex items-start gap-2">
-                <input type="checkbox" className="mt-1" checked={smistaAi && aiAttiva} disabled={!aiAttiva || inCorso} onChange={(e) => setSmistaAi(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={smistaAi && aiAttiva}
+                  disabled={!aiAttiva || inCorso}
+                  onChange={(e) => setSmistaAi(e.target.checked)}
+                />
                 <span>
                   <Sparkles size={13} className="mr-1 inline text-violet-600" />
                   Usa l&apos;AI per i nomi poco chiari (legge solo il nome del file, costo di pochi euro in tutto){!aiAttiva && " – richiede l'AI attiva"}
@@ -538,7 +741,8 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
                 <div className="h-full bg-brand-500 transition-all" style={{ width: `${percentuale}%` }} />
               </div>
               <p className="text-sm text-slate-700">
-                {docProgresso.fatti.toLocaleString("it-IT")} di {docProgresso.totale.toLocaleString("it-IT")} ({percentuale}%) · {mb(docProgresso.byte)} caricati in questa sessione
+                {docProgresso.fatti.toLocaleString("it-IT")} di {docProgresso.totale.toLocaleString("it-IT")} ({percentuale}%) · {mb(docProgresso.byte)}{" "}
+                caricati in questa sessione
                 {inCorso && stima && ` · mancano ${stima}`}
                 {docProgresso.saltati > 0 && ` · ${docProgresso.saltati} non caricati`}
               </p>
@@ -550,7 +754,8 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
               {docProgresso.errori.length > 0 && (
                 <details className="text-xs text-amber-800">
                   <summary className="cursor-pointer">
-                    <AlertTriangle size={13} className="mr-1 inline" /> {docProgresso.errori.length} problemi (si possono riprovare ripetendo l&apos;importazione)
+                    <AlertTriangle size={13} className="mr-1 inline" /> {docProgresso.errori.length} problemi (si possono riprovare ripetendo
+                    l&apos;importazione)
                   </summary>
                   <ul className="mt-1 max-h-48 list-disc overflow-auto pl-5">
                     {docProgresso.errori.map((e, i) => (
@@ -582,7 +787,13 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         </section>
       )}
       {modello && documenti && (
-        <SezioneDatiDocumenti sede={sede} documenti={documenti.abbinati} clienti={mappe?.clienti ?? null} nomi={new Map(modello.clienti.map((c) => [c.chiave, `${c.cognome} ${c.nome}`]))} aiAttiva={aiAttiva} />
+        <SezioneDatiDocumenti
+          sede={sede}
+          documenti={documenti.abbinati}
+          clienti={mappe?.clienti ?? null}
+          nomi={new Map(modello.clienti.map((c) => [c.chiave, `${c.cognome} ${c.nome}`]))}
+          aiAttiva={aiAttiva}
+        />
       )}
       {modello && <SezioneRiassunti clienti={mappe?.clienti ?? null} conNote={new Set(modello.note.map((n) => n.chiaveCliente))} aiAttiva={aiAttiva} />}
     </div>

@@ -4,6 +4,7 @@ import { accedi, db } from "../supporto/aiuti";
 
 const ZIP = path.join(__dirname, "..", "fixtures", "backup_teamsystem.zip");
 const EXPORT = path.join(__dirname, "..", "fixtures", "export_anagrafiche.csv");
+const TAG = path.join(__dirname, "..", "fixtures", "tag_teamsystem.csv");
 
 test("backup TeamSystem: lettura dello ZIP, dati, documenti, ripresa senza doppioni", async ({ page }) => {
   await db.from("impostazioni_rete").upsert({ chiave: "importazione_attiva", valore: true });
@@ -12,9 +13,17 @@ test("backup TeamSystem: lettura dello ZIP, dati, documenti, ripresa senza doppi
   await page.waitForLoadState("networkidle");
   await page.setInputFiles("input[type=file][accept^='.zip']", ZIP);
   await expect(page.getByText("Cosa contiene il backup")).toBeVisible();
-  await page.setInputFiles("input[type=file][accept='.csv,text/csv']", EXPORT);
+  await page.locator("input[type=file][accept='.csv,text/csv']").first().setInputFiles(EXPORT);
   await expect(page.getByText(/2 anagrafiche/)).toBeVisible();
-  const conta = (etichetta: string) => page.locator("div.rounded-lg.p-3", { has: page.getByText(etichetta, { exact: true }) }).locator("div").first();
+  await page.locator("input[type=file][accept='.csv,text/csv']").nth(1).setInputFiles(TAG);
+  await expect(page.getByText("tag_teamsystem.csv: 2 anagrafiche con tag")).toBeVisible();
+  await expect(page.getByText(/File dei tag: 1 anagrafiche abbinate \(1 per codice/).first()).toBeVisible();
+  await expect(page.getByText("1 anagrafiche con tag non assegnati")).toBeVisible();
+  const conta = (etichetta: string) =>
+    page
+      .locator("div.rounded-lg.p-3", { has: page.getByText(etichetta, { exact: true }) })
+      .locator("div")
+      .first();
   await expect(conta("Clienti")).toHaveText("3"); // + «Nuova Persona» presente solo nel file anagrafiche
   await expect(conta("Pratiche")).toHaveText("3");
   await expect(conta("Note del diario")).toHaveText("4"); // + la nota presente solo nel file anagrafiche // 1 dall'anagrafica + 2 dalle annotazioni della pratica 903
@@ -33,9 +42,16 @@ test("backup TeamSystem: lettura dello ZIP, dati, documenti, ripresa senza doppi
   await page.getByRole("button", { name: "Importa i documenti" }).click();
   await expect(page.getByText("Importazione dei documenti completata.")).toBeVisible({ timeout: 60_000 });
 
-  const { data: gashi } = await db.from("clients").select("id, cognome, nome, telefono, tags, sesso, passaporto_numero, note_generali").eq("codice_esterno", "ts:ardionis gashi").single();
+  const { data: gashi } = await db
+    .from("clients")
+    .select("id, cognome, nome, telefono, tags, sesso, passaporto_numero, note_generali")
+    .eq("codice_esterno", "ts:ardionis gashi")
+    .single();
   expect(gashi).toMatchObject({ cognome: "Gashi", nome: "Ardionis", telefono: "393331234567", sesso: "M", passaporto_numero: "AB999" });
   expect(gashi!.note_generali).toContain("Codice anagrafica TeamSystem: 3004");
+  expect(gashi!.tags).toEqual(expect.arrayContaining(["importato", "2770ss", "SANATORIA"])); // dal file dei tag
+  expect(gashi!.tags).not.toContain("3331234567"); // i telefoni non diventano etichette
+  expect(gashi!.note_generali).toContain("Altri telefoni (da TeamSystem): +393339998888");
   const { data: p905 } = await db.from("cases").select("client_id, stato, descrizione").eq("codice_esterno", "ts:905").single();
   expect(p905!.client_id).toBe(gashi!.id); // abbinata grazie alla verifica
   expect(p905!.stato).toBe("archiviata");
