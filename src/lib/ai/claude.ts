@@ -8,7 +8,7 @@ import { z } from "zod";
  * Tutte le chiamate passano da qui: modello, fallback e gestione errori in un solo posto.
  */
 
-export const AI_MODEL = process.env.AI_MODEL || "claude-opus-5-5";
+export const AI_MODEL = process.env.AI_MODEL || "claude-sonnet-5-5";
 const BETAS = ["server-side-fallback-2026-07-01"];
 
 let _client: Anthropic | null = null;
