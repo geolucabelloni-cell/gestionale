@@ -275,3 +275,15 @@ test("casella collegata nella sede sbagliata: «Sposta» la porta nella sede dei
   await page.getByRole("button", { name: "Sposta", exact: true }).click();
   await expect(page.getByText(/Casella spostata in Sede di prova/)).toBeVisible({ timeout: 60_000 });
 });
+
+test("la stessa casella non si può collegare a due sedi", async ({ page }) => {
+  const { data: altra } = await db.from("offices").insert({ nome: "Seconda sede" }).select("id").single();
+  await accedi(page);
+  await page.goto(`/impostazioni?sede=${altra!.id}`);
+  const pec = page.locator("#pec");
+  await pec.locator("[name=pec_indirizzo]").fill(CASELLA);
+  await pec.locator("[name=pec_password]").fill("altra-password");
+  await pec.getByRole("button", { name: "Salva casella PEC" }).click();
+  await expect(pec.getByText(/già collegata alla sede «Sede di prova»/)).toBeVisible();
+  expect((await db.from("offices").select("pec_indirizzo").eq("id", altra!.id).single()).data!.pec_indirizzo).toBeNull();
+});

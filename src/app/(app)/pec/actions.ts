@@ -35,6 +35,9 @@ export async function salvaCasellaPec(_: Esito, f: FormData): Promise<Esito> {
     return { ok: "Casella PEC scollegata" };
   }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(indirizzo)) return { errore: "Indirizzo PEC non valido" };
+  // una casella in una sola sede: altrimenti ogni PEC verrebbe letta (e registrata) due volte
+  const { data: doppia } = await admin.from("offices").select("nome").eq("pec_indirizzo", indirizzo).neq("id", officeId).limit(1).maybeSingle();
+  if (doppia) return { errore: `Questa casella è già collegata alla sede «${doppia.nome}»: scollegala lì prima (o usa «Sposta»)` };
   const dal = t(f, "pec_leggi_dal") || oggiRoma();
   const { data: prima } = await admin.from("offices").select("pec_indirizzo, pec_leggi_dal").eq("id", officeId).single();
   const { error } = await admin
