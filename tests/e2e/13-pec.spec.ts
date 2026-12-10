@@ -244,3 +244,34 @@ test("PEC arrivata prima dell'importazione dei clienti: «Riprova l'abbinamento 
   expect(pec).toEqual({ client_id: cliente, case_id: pratica!.id, smistamento: "automatica" });
   expect(await cartellaDi(cliente, "PEC ricevuta - Convocazione OUEDRAOGO Salif%")).toBe(oggiCartella());
 });
+
+test("casella collegata nella sede sbagliata: «Sposta» la porta nella sede dei clienti e riabbina le PEC", async ({ page }) => {
+  const sede = await sedeDiProva();
+  const { data: altra } = await db.from("offices").insert({ nome: "Sede dei clienti" }).select("id").single();
+  const { data: cli } = await db.from("clients").insert({ office_id: altra!.id, nome: "Adel", cognome: "Elserafo" }).select("id").single();
+  await inArrivo({ da: "rifugiati@pec.interno.it", oggetto: "SOLLECITO ESITO AUDIZIONE -- ELSERAFO Adel -- CODICE CUI: 073YVKA", testo: "Riscontro." });
+  await accedi(page);
+  await controlla(page); // la casella è ancora nella «Sede di prova»: il cliente non si trova
+  await expect(page.getByRole("listitem").filter({ hasText: "ELSERAFO Adel" }).getByText("Nessun cliente riconosciuto")).toBeVisible();
+
+  await page.goto("/impostazioni");
+  await page.locator("#sposta-pec").selectOption(altra!.id);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Sposta", exact: true }).click();
+  await expect(page.getByText(/Casella spostata in Sede dei clienti con \d+ PEC: 1 assegnate subito/)).toBeVisible({ timeout: 60_000 });
+  const { data: pec } = await db.from("pec_messaggi").select("office_id, client_id").like("oggetto", "%ELSERAFO Adel%").single();
+  expect(pec).toEqual({ office_id: altra!.id, client_id: cli!.id });
+  const { data: sedi } = await db.from("offices").select("id, pec_indirizzo").in("id", [sede, altra!.id]);
+  expect(sedi!.find((s) => s.id === altra!.id)!.pec_indirizzo).toBe(CASELLA);
+  expect(sedi!.find((s) => s.id === sede)!.pec_indirizzo).toBeNull();
+  expect((await db.from("office_secrets").select("pec_password_cifrata").eq("office_id", altra!.id).single()).data!.pec_password_cifrata).toMatch(/^v1\./);
+
+  // «Controlla ora» della sede centrale continua a leggere la casella anche nella nuova sede
+  await controlla(page);
+  // pulizia: la casella torna nella sede di prova per le altre prove
+  await page.goto(`/impostazioni?sede=${altra!.id}`);
+  await page.locator("#sposta-pec").selectOption(sede);
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Sposta", exact: true }).click();
+  await expect(page.getByText(/Casella spostata in Sede di prova/)).toBeVisible({ timeout: 60_000 });
+});

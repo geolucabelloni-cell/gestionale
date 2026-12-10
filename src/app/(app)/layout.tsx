@@ -34,18 +34,15 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     supabase.from("pec_messaggi").select("id", { count: "exact", head: true }).eq("smistamento", "da_smistare"),
     supabase.from("pec_solleciti").select("id", { count: "exact", head: true }).eq("attivo", true).eq("modalita", "conferma").lte("prossimo_invio", oggi),
   ]);
-  // PEC: controllo della casella della sede dopo la risposta (al massimo ogni 10 minuti, chiunque apra il gestionale)
-  const officeId = profilo.office_id;
-  if (officeId)
-    after(async () => {
-      const admin = createAdminClient();
-      await controllaPec(admin, officeId, {
-        inviaAutomatici: async (c) => {
-          const { data } = await admin.from("offices").select("pec_indirizzo").eq("id", officeId).single();
-          return inviaAutomatici(admin, officeId, data?.pec_indirizzo ?? null)(c);
-        },
-      }).catch((e) => console.error("[pec]", e));
-    });
+  // PEC: controllo delle caselle dopo la risposta (al massimo ogni 10 minuti per sede, chiunque apra il gestionale).
+  // Ognuno fa controllare la casella della propria sede; la sede centrale quelle di tutte le sedi.
+  after(async () => {
+    const admin = createAdminClient();
+    let q = admin.from("offices").select("id, pec_indirizzo").not("pec_indirizzo", "is", null);
+    if (profilo.ruolo !== "admin_rete") q = q.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
+    for (const sede of (await q).data ?? [])
+      await controllaPec(admin, sede.id, { inviaAutomatici: inviaAutomatici(admin, sede.id, sede.pec_indirizzo) }).catch((e) => console.error("[pec]", e));
+  });
   const nomeStudio = process.env.NEXT_PUBLIC_NOME_STUDIO || "IOSTRANIERO";
 
   return (

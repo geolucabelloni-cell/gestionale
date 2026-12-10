@@ -18,6 +18,7 @@ import {
   rimandaSollecito,
   salvaCasellaPec,
   salvaSollecito,
+  spostaCasellaPec,
 } from "@/app/(app)/pec/actions";
 
 type Esito = { errore?: string; ok?: string } | null;
@@ -284,6 +285,7 @@ export function ImpostazioniPec({
   passwordSalvata,
   oggi,
   serverPredefiniti,
+  altreSedi = [],
 }: {
   officeId: string;
   sede: {
@@ -297,6 +299,7 @@ export function ImpostazioniPec({
   passwordSalvata: boolean;
   oggi: string;
   serverPredefiniti: { imap: string; smtp: string };
+  altreSedi?: { id: string; nome: string }[];
 }) {
   const router = useRouter();
   const [stato, azione, inCorso] = useActionState(async (prec: Esito, fd: FormData) => {
@@ -305,6 +308,8 @@ export function ImpostazioniPec({
     return r;
   }, null);
   const prova = useAzione();
+  const sposta = useAzione();
+  const [destinazione, setDestinazione] = useState("");
   return (
     <form method="post" onSubmit={inviaSenzaReset(azione)} className="grid gap-3 sm:grid-cols-2">
       <input type="hidden" name="office_id" value={officeId} />
@@ -358,6 +363,32 @@ export function ImpostazioniPec({
           Salva casella PEC
         </button>
       </div>
+      {sede.pec_indirizzo && altreSedi.length > 0 && (
+        <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3 sm:col-span-2">
+          <div>
+            <label className="label" htmlFor="sposta-pec">
+              Sposta la casella in un&apos;altra sede (con le PEC non ancora assegnate)
+            </label>
+            <select id="sposta-pec" className="input" value={destinazione} onChange={(e) => setDestinazione(e.target.value)} disabled={sposta.inCorso}>
+              <option value="">Scegli la sede…</option>
+              {altreSedi.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={!destinazione || sposta.inCorso}
+            onClick={() => sposta.esegui(() => spostaCasellaPec(officeId, destinazione), "Spostare la casella PEC e le PEC non assegnate nella sede scelta?")}
+          >
+            {sposta.inCorso ? "Spostamento e abbinamento in corso…" : "Sposta"}
+          </button>
+          <Messaggio esito={sposta.esito} />
+        </div>
+      )}
     </form>
   );
 }

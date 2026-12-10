@@ -70,6 +70,7 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
           passwordSalvata={!!segreto?.pec_password_cifrata}
           oggi={oggiRoma()}
           serverPredefiniti={SERVER_LEGALMAIL}
+          altreSedi={p.ruolo === "admin_rete" ? ((await supabase.from("offices").select("id, nome").neq("id", officeId).order("nome")).data ?? []) : []}
         />
       </section>
 

@@ -30,7 +30,7 @@ export default async function PecPage({ searchParams }: PageProps<"/pec">) {
     supabase.from("pec_messaggi").select("id", { count: "exact", head: true }).eq("smistamento", "da_smistare"),
     supabase.from("pec_solleciti").select("id", { count: "exact", head: true }).eq("attivo", true).lte("prossimo_invio", oggi),
   ]);
-  const sede = (sedi ?? []).find((s) => s.id === profilo.office_id) ?? sedi?.[0];
+  const sede = (sedi ?? []).find((s) => s.id === profilo.office_id && s.pec_indirizzo) ?? (sedi ?? []).find((s) => s.pec_indirizzo) ?? sedi?.[0];
   const configurata = (sedi ?? []).some((s) => s.pec_indirizzo);
 
   let messaggi: Parameters<typeof ElencoPec>[0]["messaggi"] = [];

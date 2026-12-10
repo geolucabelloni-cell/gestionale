@@ -83,28 +83,83 @@ export async function provaCasellaPec(officeId: string): Promise<Esito> {
 // ---------------------------------------------------------------------
 // Controllo della posta e smistamento
 // ---------------------------------------------------------------------
+/** Sedi con la casella PEC su cui agisce l'utente: la sua; per la sede centrale tutte quelle collegate. */
+async function sediConPec(p: Profilo) {
+  const admin = createAdminClient();
+  let q = admin.from("offices").select("id, pec_indirizzo").not("pec_indirizzo", "is", null);
+  if (p.ruolo !== "admin_rete") q = q.eq("id", p.office_id ?? DA_TRIGGER);
+  return (await q).data ?? [];
+}
+
 export async function controllaOra(): Promise<Esito> {
   const p = await richiediProfilo();
-  if (!p.office_id) return { errore: "Nessuna sede" };
+  const sedi = await sediConPec(p);
+  if (!sedi.length) return { errore: "Casella PEC non configurata (Impostazioni → PEC)" };
   const admin = createAdminClient();
-  const { data: sede } = await admin.from("offices").select("pec_indirizzo").eq("id", p.office_id).single();
-  const r = await controllaPec(admin, p.office_id, { forza: true, inviaAutomatici: inviaAutomatici(admin, p.office_id, sede?.pec_indirizzo ?? null) });
+  const tot = { letti: 0, smistati: 0, daSmistare: 0, solleciti: 0 };
+  for (const sede of sedi) {
+    const r = await controllaPec(admin, sede.id, { forza: true, inviaAutomatici: inviaAutomatici(admin, sede.id, sede.pec_indirizzo) });
+    if (r.errore) return { errore: `Controllo non riuscito (${sede.pec_indirizzo}): ${r.errore}` };
+    tot.letti += r.letti;
+    tot.smistati += r.smistati;
+    tot.daSmistare += r.daSmistare;
+    tot.solleciti += r.solleciti;
+  }
   aggiorna();
-  if (r.errore) return { errore: "Controllo non riuscito: " + r.errore };
-  if (r.saltato) return { errore: "Casella PEC non configurata (Impostazioni → PEC)" };
   return {
-    ok: `Letti ${r.letti} messaggi: ${r.smistati} assegnati alle pratiche, ${r.daSmistare} da smistare${r.solleciti ? `, ${r.solleciti} solleciti inviati` : ""}`,
+    ok: `Letti ${tot.letti} messaggi: ${tot.smistati} assegnati alle pratiche, ${tot.daSmistare} da smistare${tot.solleciti ? `, ${tot.solleciti} solleciti inviati` : ""}`,
   };
 }
 
 export async function riprovaAbbinamento(): Promise<Esito> {
   const p = await richiediProfilo();
-  if (!p.office_id) return { errore: "Nessuna sede" };
-  const r = await riprovaSmistamento(createAdminClient(), p.office_id);
+  const sedi = await sediConPec(p);
+  const tot = { provate: 0, assegnate: 0, rimaste: 0 };
+  for (const sede of sedi) {
+    const r = await riprovaSmistamento(createAdminClient(), sede.id);
+    tot.provate += r.provate;
+    tot.assegnate += r.assegnate;
+    tot.rimaste += r.rimaste;
+  }
   aggiorna();
   return {
-    ok: `Riprovate ${r.provate} PEC: ${r.assegnate} assegnate in automatico${r.rimaste ? `, ${r.rimaste} ancora da smistare${r.provate < r.rimaste + r.assegnate ? " (premi di nuovo per continuare)" : ""}` : ""}`,
+    ok: `Riprovate ${tot.provate} PEC: ${tot.assegnate} assegnate in automatico${tot.rimaste ? `, ${tot.rimaste} ancora da smistare${tot.provate < tot.rimaste + tot.assegnate ? " (premi di nuovo per continuare)" : ""}` : ""}`,
   };
+}
+
+/**
+ * Sposta la casella PEC (indirizzo, password, avanzamento della lettura) in un'altra sede, con le PEC non ancora
+ * assegnate, e riprova subito ad abbinarle ai clienti di quella sede. Solo sede centrale.
+ */
+export async function spostaCasellaPec(daSede: string, aSede: string): Promise<Esito> {
+  const p = await richiediProfilo();
+  if (p.ruolo !== "admin_rete") return { errore: "Solo la sede centrale può spostare la casella" };
+  if (!aSede || daSede === aSede) return { errore: "Scegli un'altra sede" };
+  const admin = createAdminClient();
+  const [{ data: da }, { data: a }] = await Promise.all([
+    admin.from("offices").select("id, pec_indirizzo, pec_imap_host, pec_smtp_host, pec_leggi_dal, pec_ultimo_controllo").eq("id", daSede).single(),
+    admin.from("offices").select("id, nome, pec_indirizzo").eq("id", aSede).single(),
+  ]);
+  if (!da?.pec_indirizzo) return { errore: "Questa sede non ha una casella PEC collegata" };
+  if (!a) return { errore: "Sede non trovata" };
+  if (a.pec_indirizzo) return { errore: `La sede ${a.nome} ha già la casella ${a.pec_indirizzo}` };
+  const { data: segreti } = await admin.from("office_secrets").select("pec_password_cifrata, pec_uid_arrivo, pec_uid_inviate, pec_uidvalidity").eq("office_id", daSede).maybeSingle();
+
+  await admin
+    .from("offices")
+    .update({ pec_indirizzo: da.pec_indirizzo, pec_imap_host: da.pec_imap_host, pec_smtp_host: da.pec_smtp_host, pec_leggi_dal: da.pec_leggi_dal, pec_ultimo_controllo: da.pec_ultimo_controllo, pec_errore: null })
+    .eq("id", aSede);
+  const { error: e1 } = await admin.from("office_secrets").upsert({ office_id: aSede, ...(segreti ?? {}) }, { onConflict: "office_id" });
+  if (e1) return { errore: e1.message };
+  await admin.from("offices").update({ pec_indirizzo: null, pec_ultimo_controllo: null, pec_errore: null }).eq("id", daSede);
+  await admin.from("office_secrets").update({ pec_password_cifrata: null, pec_uid_arrivo: 0, pec_uid_inviate: 0, pec_uidvalidity: null }).eq("office_id", daSede);
+  // le PEC non ancora collegate a un cliente seguono la casella (ricevute comprese)
+  const { count } = await admin.from("pec_messaggi").update({ office_id: aSede }, { count: "exact" }).eq("office_id", daSede).is("client_id", null);
+  await admin.from("audit_log").insert({ azione: "sposta_casella_pec", entita: "offices", entita_id: aSede, office_id: aSede, user_id: p.id, dettagli: { da: daSede, indirizzo: da.pec_indirizzo, pec: count } });
+  const r = await riprovaSmistamento(admin, aSede);
+  revalidatePath("/impostazioni");
+  aggiorna();
+  return { ok: `Casella spostata in ${a.nome} con ${count ?? 0} PEC: ${r.assegnate} assegnate subito ai clienti, ${r.rimaste} ancora da smistare` };
 }
 
 export async function assegnaPec(pecId: string, clientId: string, caseId: string | null): Promise<Esito> {
