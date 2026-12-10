@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { ShieldCheck, ShieldAlert } from "lucide-react";
 import { eseguiBackupOra } from "./actions";
 import type { StatoBackup } from "@/lib/backup-notturno";
@@ -11,6 +11,22 @@ const quando = (iso: string) => new Date(iso).toLocaleString("it-IT", { timeZone
 export function BackupNotturno({ stato: iniziale, cronAttivo = true }: { stato: StatoBackup | null; cronAttivo?: boolean }) {
   const [stato, setStato] = useState(iniziale);
   const [inCorso, avvia] = useTransition();
+  const [giri, setGiri] = useState(0);
+  const ferma = useRef(false);
+  // ripete i giri da 4 minuti finché tutti i documenti hanno una copia (con la pagina aperta)
+  const copiaTutto = () =>
+    avvia(async () => {
+      ferma.current = false;
+      let s = await eseguiBackupOra();
+      setStato(s);
+      setGiri(1);
+      for (let n = 2; !ferma.current && !s.messaggio && s.daCopiare > 0 && s.copiati + s.mancanti > 0; n++) {
+        s = await eseguiBackupOra(true);
+        setStato(s);
+        setGiri(n);
+      }
+      setGiri(0);
+    });
   const problema = !!stato && (!!stato.messaggio || stato.errori > 0);
   return (
     <div className={`space-y-2 rounded-lg border p-4 text-sm ${problema ? "border-red-200 bg-red-50" : "border-slate-200 bg-slate-50"}`}>
@@ -39,9 +55,22 @@ export function BackupNotturno({ stato: iniziale, cronAttivo = true }: { stato: 
           {stato.messaggio && <li className="text-red-700">Errore: {stato.messaggio}</li>}
         </ul>
       )}
-      <button className="btn-secondary" disabled={inCorso} onClick={() => avvia(async () => setStato(await eseguiBackupOra()))}>
-        {inCorso ? "Copia in corso (fino a 4 minuti)…" : "Esegui ora"}
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn-secondary" disabled={inCorso} onClick={() => avvia(async () => setStato(await eseguiBackupOra()))}>
+          {inCorso && !giri ? "Copia in corso (fino a 4 minuti)…" : "Esegui ora"}
+        </button>
+        {(stato?.daCopiare ?? 1) !== 0 && (
+          <button className="btn-secondary" disabled={inCorso} onClick={copiaTutto} title="Ripete la copia finché tutti i documenti hanno una copia: tieni la pagina aperta">
+            {giri ? `Giro ${giri} in corso…` : "Copia tutto adesso"}
+          </button>
+        )}
+        {giri > 0 && (
+          <button className="btn-ghost" onClick={() => (ferma.current = true)}>
+            Fermati dopo questo giro
+          </button>
+        )}
+      </div>
+      {giri > 0 && <p className="text-xs text-slate-500">Tieni aperta questa pagina: ogni giro dura fino a 4 minuti. Puoi fermarti quando vuoi, la copia riprende da dove era arrivata.</p>}
     </div>
   );
 }

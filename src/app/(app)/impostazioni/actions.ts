@@ -142,7 +142,7 @@ export async function impostaImportazione(attiva: boolean) {
 }
 
 /** Avvia subito la copia notturna (solo sede centrale). Utile la prima volta, per non aspettare più notti. */
-export async function eseguiBackupOra() {
+export async function eseguiBackupOra(soloDocumenti = false) {
   await richiediRuolo("admin_rete");
-  return eseguiBackup(createAdminClient(), 240);
+  return eseguiBackup(createAdminClient(), 240, soloDocumenti);
 }

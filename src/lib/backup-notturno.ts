@@ -9,7 +9,7 @@ import { oggiRoma } from "@/lib/tempo";
 type Db = SupabaseClient<Database>;
 export const BUCKET_BACKUP = "backup";
 export const GIORNI_COPIE_DATI = 90;
-const PARALLELI = 12;
+const PARALLELI = 20;
 
 export type StatoBackup = {
   avvio: string;
@@ -85,13 +85,17 @@ export async function copiaDocumenti(admin: Db, scadenza: number) {
   return { ...esito, daCopiare: count ?? 0 };
 }
 
-/** Il giro completo: prima i dati, poi i documenti fino alla scadenza. Salva lo stato per la pagina Rete. */
-export async function eseguiBackup(admin: Db, secondi = 240): Promise<StatoBackup> {
+/**
+ * Il giro completo: prima i dati, poi i documenti fino alla scadenza. Salva lo stato per la pagina Rete.
+ * `soloDocumenti`: per i giri successivi di «Copia tutto adesso» (i dati sono già stati copiati nel primo).
+ */
+export async function eseguiBackup(admin: Db, secondi = 240, soloDocumenti = false): Promise<StatoBackup> {
   const avvio = new Date();
   const scadenza = avvio.getTime() + secondi * 1000;
   let stato: StatoBackup;
   try {
-    const dati = await copiaDati(admin, avvio);
+    const prima = soloDocumenti ? ((await admin.from("impostazioni_rete").select("valore").eq("chiave", "backup_stato").maybeSingle()).data?.valore as StatoBackup | null) : null;
+    const dati = prima?.dati ?? (await copiaDati(admin, avvio));
     const doc = await copiaDocumenti(admin, scadenza);
     stato = { avvio: avvio.toISOString(), fine: new Date().toISOString(), dati, ...doc };
   } catch (e) {
