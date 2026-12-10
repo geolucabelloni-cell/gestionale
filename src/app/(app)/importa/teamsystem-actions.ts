@@ -511,3 +511,39 @@ export async function tsCartelleStandard(officeId: string, richieste: { clientId
     return errore(e);
   }
 }
+
+/**
+ * Cartelle «PEC / 10OTT25» (come in TeamSystem) per le PEC e le ricevute del backup, una per giorno.
+ * Chiave della mappa: "<clientId>|PEC|<giorno>" (giorno vuoto = direttamente in «PEC»).
+ */
+export async function tsCartellePec(officeId: string, richieste: { clientId: string; giorno: string | null }[]): Promise<Esito> {
+  try {
+    const { supabase } = await autorizza(officeId);
+    const mappa: Mappa = {};
+    const trova = async (clientId: string, nome: string, parent: string | null) => {
+      let q = supabase.from("folders").select("id").eq("client_id", clientId).ilike("nome", nome);
+      q = parent ? q.eq("parent_id", parent) : q.is("parent_id", null);
+      return (await q.maybeSingle()).data?.id ?? null;
+    };
+    const ottieni = async (clientId: string, nome: string, parent: string | null) => {
+      const id = await trova(clientId, nome, parent);
+      if (id) return id;
+      const ins = await supabase.from("folders").insert({ client_id: clientId, office_id: SEGNAPOSTO, nome, parent_id: parent }).select("id").single();
+      if (ins.error && ins.error.code !== "23505") throw new Error(ins.error.message);
+      return ins.data?.id ?? (await trova(clientId, nome, parent));
+    };
+    const radici = new Map<string, string | null>();
+    for (const r of richieste) {
+      const k = `${r.clientId}|PEC|${r.giorno ?? ""}`;
+      if (mappa[k]) continue;
+      if (!radici.has(r.clientId)) radici.set(r.clientId, await ottieni(r.clientId, "PEC", null));
+      const radice = radici.get(r.clientId)!;
+      if (!radice) continue;
+      const id = r.giorno ? await ottieni(r.clientId, r.giorno, radice) : radice;
+      if (id) mappa[k] = id;
+    }
+    return { mappa };
+  } catch (e) {
+    return errore(e);
+  }
+}

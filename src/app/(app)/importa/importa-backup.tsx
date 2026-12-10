@@ -18,8 +18,10 @@ import {
   type ScelteAbbinamento,
 } from "@/lib/teamsystem";
 import { leggiFileTag, type RigaTag } from "@/lib/tag-teamsystem";
+import { isDocumentoPec, nomeCartellaData } from "@/lib/cartelle-pec";
 import {
   tsCartelle,
+  tsCartellePec,
   tsCartelleStandard,
   tsClassificaDocumenti,
   tsClienti,
@@ -46,6 +48,7 @@ export type DocDaCaricare = {
   chiaveCliente: string;
   codicePratica: string | null;
   titolo: string | null;
+  data: string | null;
   dimensione: number;
 };
 
@@ -152,6 +155,7 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         chiaveCliente: a.chiaveCliente,
         codicePratica: a.codicePratica,
         titolo: a.titolo,
+        data: a.data,
         dimensione: e.uncompressedSize,
       });
     }
@@ -325,6 +329,7 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
     if (smista) {
       const incerti: DocDaCaricare[] = [];
       for (const d of coda) {
+        if (isDocumentoPec(d.nome, d.titolo)) continue; // vanno in «PEC / giorno», senza smistamento
         const c = cartellaDaNome(d.nome, d.titolo) ?? cartelleAi.current.get(d.codice);
         if (c) cartellaDi.set(d.codice, c);
         else incerti.push(d);
@@ -385,6 +390,11 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
         const destinazione = (d: DocDaCaricare) => {
           const c = cartellaDi.get(d.codice);
           const clientId = mappe.clienti["ts:" + d.chiaveCliente];
+          // PEC e ricevute: «PEC / 10OTT25», con la data del documento, come in TeamSystem
+          if (isDocumentoPec(d.nome, d.titolo)) {
+            const giorno = d.data ? nomeCartellaData(d.data) : null;
+            return { std: "pec" as const, chiave: `${clientId}|PEC|${giorno ?? ""}`, clientId, giorno };
+          }
           return c && c !== "TeamSystem"
             ? { std: true as const, chiave: `${clientId}|${c}`, clientId, nome: c }
             : {
@@ -395,10 +405,16 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
               };
         };
         const dest = blocco.map(destinazione).filter((x) => !cartelle[x.chiave]);
-        const std = dest.filter((x) => x.std).map((x) => ({ clientId: x.clientId, nome: (x as { nome: string }).nome }));
+        const pec = dest.filter((x) => x.std === "pec").map((x) => ({ clientId: x.clientId, giorno: (x as { giorno: string | null }).giorno }));
+        const std = dest.filter((x) => x.std === true).map((x) => ({ clientId: x.clientId, nome: (x as { nome: string }).nome }));
         const ts = dest
           .filter((x) => !x.std)
           .map((x) => ({ clientId: x.clientId, chiave: x.chiave, nomePratica: (x as { nomePratica: string | null }).nomePratica }));
+        if (pec.length) {
+          const r = await tsCartellePec(sede, pec);
+          if (r.errore) prog.errori.push("Cartelle PEC: " + r.errore);
+          else Object.assign(cartelle, r.mappa);
+        }
         if (std.length) {
           const r = await tsCartelleStandard(sede, std);
           if (r.errore) prog.errori.push("Cartelle: " + r.errore);
@@ -716,7 +732,9 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
               <span>
                 Smista nelle cartelle del cliente in base al nome del file (Documenti di identità, Permesso di soggiorno, Lavoro e reddito…)
                 <br />
-                <span className="text-xs text-slate-500">I documenti non riconosciuti vanno in «TeamSystem / Pratica N».</span>
+                <span className="text-xs text-slate-500">
+                  I documenti non riconosciuti vanno in «TeamSystem / Pratica N». Le PEC e le loro ricevute vanno sempre in «PEC / data del documento» (es. PEC / 10OTT25).
+                </span>
               </span>
             </label>
             {smista && (

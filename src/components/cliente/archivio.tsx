@@ -1,5 +1,6 @@
 "use client";
 
+import { dataDaNomeCartella } from "@/lib/cartelle-pec";
 import { useMemo, useRef, useState, useTransition } from "react";
 import {
   Folder,
@@ -74,6 +75,15 @@ export function Archivio(props: {
   const figli = useMemo(() => {
     const m = new Map<string | null, Cartella[]>();
     for (const c of cartelle) m.set(c.parent_id, [...(m.get(c.parent_id) ?? []), c]);
+    // cartelle con la data (es. «PEC / 10OTT25»): dalla più recente; le altre in ordine alfabetico
+    for (const lista of m.values())
+      lista.sort((a, b) => {
+        const da = dataDaNomeCartella(a.nome),
+          db = dataDaNomeCartella(b.nome);
+        if (da && db) return db.localeCompare(da);
+        if (da || db) return da ? 1 : -1;
+        return a.nome.localeCompare(b.nome, "it");
+      });
     return m;
   }, [cartelle]);
   const percorso = (id: string | null): Cartella[] => {

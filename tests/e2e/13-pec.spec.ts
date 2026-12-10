@@ -1,6 +1,24 @@
 import { expect, test, type Page } from "@playwright/test";
 import { accedi, attendi, creaCliente, db, SERVIZI, sedeDiProva } from "../supporto/aiuti";
 
+/** Percorso della cartella di un documento, es. "PEC / 10DIC26". */
+async function cartellaDi(clientId: string, nomeLike: string) {
+  const { data: doc } = await db.from("documents").select("folder_id").eq("client_id", clientId).like("nome", nomeLike).single();
+  const parti: string[] = [];
+  let id: string | null = doc!.folder_id;
+  while (id) {
+    const { data: f } = await db.from("folders").select("nome, parent_id").eq("id", id).single();
+    parti.unshift(f!.nome);
+    id = f!.parent_id;
+  }
+  return parti.join(" / ");
+}
+const MESI = ["GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC"];
+const oggiCartella = () => {
+  const [a, m, g] = new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" }).split("-");
+  return `PEC / ${g}${MESI[Number(m) - 1]}${a.slice(2)}`;
+};
+
 /**
  * PEC con la casella finta di servizi-finti.mjs (formato delle buste e delle ricevute come Legalmail).
  * Nessun dato reale: nomi e indirizzi sono inventati.
@@ -65,11 +83,17 @@ test("casella PEC: collegamento, PEC assegnata da sola alla pratica, smistamento
   await controlla(page);
 
   // PEC riconosciuta: nella pratica giusta, con allegato, nota nel diario e attività
-  const pecCliente = await attendi(async () => (await db.from("pec_messaggi").select("*").eq("client_id", cliente).maybeSingle()).data, "PEC assegnata al cliente");
+  const pecCliente = await attendi(
+    async () => (await db.from("pec_messaggi").select("*").eq("client_id", cliente).maybeSingle()).data,
+    "PEC assegnata al cliente",
+  );
   expect(pecCliente.case_id).toBe(pratica!.id);
   expect(pecCliente.smistamento).toBe("automatica");
   const { data: doc } = await db.from("documents").select("nome, case_id").eq("client_id", cliente).eq("nome", "convocazione.pdf").single();
   expect(doc!.case_id).toBe(pratica!.id);
+  // come in TeamSystem: PEC / giorno, con il messaggio originale firmato accanto agli allegati
+  expect(await cartellaDi(cliente, "convocazione.pdf")).toBe(oggiCartella());
+  expect(await cartellaDi(cliente, "PEC ricevuta - Convocazione ZAHRANI Fatima%")).toBe(oggiCartella());
   const { data: nota } = await db.from("client_notes").select("testo, case_id").eq("client_id", cliente).like("testo", "[PEC ricevuta da%").single();
   expect(nota!.case_id).toBe(pratica!.id);
   expect((await db.from("tasks").select("id").eq("client_id", cliente).eq("origine", "pec")).data!.length).toBe(1);
@@ -95,7 +119,16 @@ test("sollecito: programmato, inviato con conferma, ricevute collegate, si ferma
   const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Ricongiungimento familiare" }).select("id").single();
   const percorso = `${sede}/${cliente}/nulla-osta.pdf`;
   await db.storage.from("documenti").upload(percorso, new Blob(["%PDF-1.4 nulla osta"]), { contentType: "application/pdf" });
-  await db.from("documents").insert({ client_id: cliente, office_id: sede, case_id: pratica!.id, nome: "Richiesta nulla osta.pdf", storage_path: percorso, mime_type: "application/pdf" });
+  await db
+    .from("documents")
+    .insert({
+      client_id: cliente,
+      office_id: sede,
+      case_id: pratica!.id,
+      nome: "Richiesta nulla osta.pdf",
+      storage_path: percorso,
+      mime_type: "application/pdf",
+    });
 
   await accedi(page);
   await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
@@ -127,7 +160,12 @@ test("sollecito: programmato, inviato con conferma, ricevute collegate, si ferma
 
   // le ricevute arrivano: consegna archiviata tra i documenti della pratica
   await controlla(page);
-  await attendi(async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Ricevuta consegna PEC%").maybeSingle()).data, "ricevuta di consegna archiviata");
+  await attendi(
+    async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Consegna - %").maybeSingle()).data,
+    "ricevuta di consegna archiviata",
+  );
+  // messaggio inviato, accettazione e consegna nella stessa cartella del giorno
+  for (const nome of ["PEC inviata - SOLLECITO%", "Accettazione - %", "Consegna - %"]) expect(await cartellaDi(cliente, nome), nome).toBe(oggiCartella());
   await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
   await expect(page.getByText("Consegnata", { exact: true })).toBeVisible();
   await expect(page.getByText(/\[PEC inviata a/)).toBeHidden(); // la nota è nel diario, non qui
@@ -151,7 +189,15 @@ test("PEC non consegnata: attività per l'operatore; tag dalla firma delle PEC i
   const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Rinnovo permesso" }).select("id").single();
   const { data: s } = await db
     .from("pec_solleciti")
-    .insert({ client_id: cliente, case_id: pratica!.id, office_id: sede, destinatario: "errore@pec.interno.it", oggetto: "SOLLECITO - MAROUANI LINA", testo: "Si sollecita.", prossimo_invio: "2020-01-01" })
+    .insert({
+      client_id: cliente,
+      case_id: pratica!.id,
+      office_id: sede,
+      destinatario: "errore@pec.interno.it",
+      oggetto: "SOLLECITO - MAROUANI LINA",
+      testo: "Si sollecita.",
+      prossimo_invio: "2020-01-01",
+    })
     .select("id")
     .single();
   // PEC inviata da Legalmail (fuori dal gestionale) con il tag dello studio nella firma
@@ -165,7 +211,11 @@ test("PEC non consegnata: attività per l'operatore; tag dalla firma delle PEC i
   await expect(riga.getByText(/Sollecito inviato/)).toBeVisible();
   await controlla(page);
 
-  await attendi(async () => (await db.from("tasks").select("id").eq("client_id", cliente).like("titolo", "PEC non consegnata%").maybeSingle()).data, "attività per PEC non consegnata");
+  await attendi(
+    async () => (await db.from("tasks").select("id").eq("client_id", cliente).like("titolo", "PEC non consegnata%").maybeSingle()).data,
+    "attività per PEC non consegnata",
+  );
+  expect(await cartellaDi(cliente, "Mancata consegna - %")).toBe(oggiCartella());
   const { data: cli } = await db.from("clients").select("tags").eq("id", cliente).single();
   expect(cli!.tags).toContain("4821ss");
   await page.goto("/pec?vista=inviate");
