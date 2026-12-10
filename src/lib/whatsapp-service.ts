@@ -206,7 +206,18 @@ async function rispondiConAi(sede: Sede, messageId: string) {
   if (!rec) return;
 
   const daGestire = async (motivo: string, bozza: string | null = null, categoria: string | null = null) => {
-    await db.from("whatsapp_messages").update({ da_gestire: true, ai_motivo: motivo, ai_bozza: bozza, ai_categoria: categoria }).eq("id", rec.id);
+    // se nel frattempo lo studio ha già risposto (es. da Callbell mentre l'AI analizzava), non resta «da gestire»
+    const { count: risposte } = await db
+      .from("whatsapp_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("office_id", rec.office_id)
+      .eq("telefono", rec.telefono)
+      .eq("direzione", "out")
+      .gt("created_at", rec.created_at);
+    await db
+      .from("whatsapp_messages")
+      .update({ da_gestire: !risposte, ai_motivo: motivo, ai_bozza: bozza, ai_categoria: categoria })
+      .eq("id", rec.id);
   };
 
   if (!sede.ai_risposta_automatica) return daGestire("Risposta automatica disattivata per la sede");
