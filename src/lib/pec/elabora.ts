@@ -8,6 +8,7 @@ import { aiDisponibile, analizzaPec, type CandidatoPec } from "@/lib/ai/claude";
 import { oggiRoma } from "@/lib/tempo";
 import { STATI_PRATICA } from "@/lib/format";
 import { CARTELLA_PEC, nomeCartellaData, nomeFilePec } from "@/lib/cartelle-pec";
+import { chiaveNome } from "@/lib/teamsystem";
 import { apriCasella, type Casella, type Cartella } from "./casella";
 import { indizi, leggiMessaggio, RICEVUTE, RICEVUTE_ERRORE, type MessaggioPec, type TipoPec } from "./busta";
 
@@ -166,6 +167,10 @@ async function archiviaRicevuta(admin: Db, ric: Riga) {
 // ---------------------------------------------------------------------
 // Smistamento: indizi + AI → cliente e pratica
 // ---------------------------------------------------------------------
+/** Parole dell'oggetto che non sono nomi di persona (uffici, procedure, indirizzi…). */
+const PAROLE_COMUNI =
+  /^(re|fw|fwd|r|i|sollecito|esito|audizione|richiesta|istanza|convocazione|permesso|soggiorno|protezione|speciale|internazionale|ricongiungimento|familiare|cittadinanza|pratica|vestanet|prot|protocollo|oggetto|commissione|territoriale|questura|prefettura|ufficio|immigrazione|rinnovo|rilascio|appuntamento|integrazione|documentazione|documenti|documento|comunicazione|cui|codice|accesso|atti|amministrativi|amministrativo|sinistro|ricorso|tribunale|notifica|avviso|posta|certificata|via|viale|piazza|corso|val|del|della|dei|delle|per|con|sig|signor|signora)$/i;
+
 async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "oggetto" | "testo">): Promise<CandidatoPec[]> {
   const testo = `${m.oggetto}\n${m.testo.slice(0, 3000)}`;
   const ind = indizi(testo);
@@ -177,11 +182,26 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
   for (const t of ind.tag) aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).contains("tags", [t]).limit(3)).data);
   for (const cf of ind.codiciFiscali) aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).eq("codice_fiscale", cf).limit(3)).data);
   for (const cui of [...ind.cui, ...ind.vestanet]) aggiungi((await admin.rpc("cerca_clienti", { termini: [cui], nel_diario: true }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(3)).data);
-  // nomi: coppie di parole con iniziale maiuscola nell'oggetto (es. «SOLIMAN Mahmoud»)
-  const parole = (m.oggetto.match(/[A-Za-zÀ-ÿ'’-]{3,}/g) ?? []).filter((p) => !/^(sollecito|esito|audizione|richiesta|istanza|convocazione|permesso|soggiorno|protezione|internazionale|ricongiungimento|familiare|cittadinanza|pratica|vestanet|prot|oggetto|commissione|questura|prefettura|rinnovo|rilascio|appuntamento|integrazione|documentazione|comunicazione|cui)$/i.test(p));
+  // nomi nell'oggetto (es. «SOLIMAN Mahmoud»): coppie di parole vicine che sono, PAROLE INTERE, nome e cognome
+  // di un cliente (la ricerca trova anche pezzi di parola: «via» in «Silvia», da scartare)
+  const parole = (m.oggetto.match(/[A-Za-zÀ-ÿ'’-]{3,}/g) ?? []).filter((p) => !PAROLE_COMUNI.test(p));
+  const token = (c: { nome: string; cognome: string }) => chiaveNome(`${c.nome} ${c.cognome}`).split(" ");
+  const interi = (ws: string[]) => (righe: Parameters<typeof aggiungi>[0]) =>
+    (righe ?? []).filter((c) => ws.every((w) => token(c).includes(chiaveNome(w))));
+  let daNome = 0;
   for (let i = 0; i + 1 < parole.length && trovati.size < 8; i++) {
-    aggiungi((await admin.rpc("cerca_clienti", { termini: [parole[i], parole[i + 1]], nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(3)).data);
+    const coppia = [parole[i], parole[i + 1]];
+    const r = interi(coppia)((await admin.rpc("cerca_clienti", { termini: coppia, nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(10)).data);
+    daNome += r.length;
+    aggiungi(r.slice(0, 3));
   }
+  // nessuna coppia: un cognome poco comune da solo (al massimo 3 clienti con quella parola intera)
+  if (!daNome)
+    for (const w of parole.filter((p) => p.length >= 5)) {
+      if (trovati.size >= 8) break;
+      const r = interi([w])((await admin.rpc("cerca_clienti", { termini: [w], nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(10)).data);
+      if (r.length && r.length <= 3) aggiungi(r);
+    }
   if (!trovati.size) return [];
   const ids = [...trovati.keys()];
   const { data: pratiche } = await admin.from("cases").select("id, client_id, tipo, stato, riferimento_esterno, data_apertura").in("client_id", ids).is("eliminato_at", null).order("data_apertura", { ascending: false });

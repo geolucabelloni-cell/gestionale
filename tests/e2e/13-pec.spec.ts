@@ -287,3 +287,21 @@ test("la stessa casella non si può collegare a due sedi", async ({ page }) => {
   await expect(pec.getByText(/già collegata alla sede «Sede di prova»/)).toBeVisible();
   expect((await db.from("offices").select("pec_indirizzo").eq("id", altra!.id).single()).data!.pec_indirizzo).toBeNull();
 });
+
+test("nomi nell'oggetto: solo parole intere (via ≠ Silvia), e cognome raro anche da solo", async ({ page }) => {
+  const sede = await sedeDiProva();
+  await db.from("clients").insert({ office_id: sede, nome: "Silvia", cognome: "Valverdi" });
+  const chafki = await creaCliente({ nome: "Akram", cognome: "Chafkou" });
+  const solo = await creaCliente({ nome: "Yassine", cognome: "Brahimou" });
+  await inArrivo({
+    da: "archivio@postacert.comune.esempio.it",
+    oggetto: "Re: Accesso ai Documenti Amministrativi - AKRAM CHAFKOU - SINISTRO VIA INGANNI VIA VAL BAVONA",
+    testo: "",
+  });
+  await inArrivo({ da: "archivio@postacert.comune.esempio.it", oggetto: "Accesso agli atti - BRAHIMOU", testo: "Si trasmette." });
+  await accedi(page);
+  await controlla(page);
+  const assegnata = async (oggetto: string) => (await db.from("pec_messaggi").select("client_id").like("oggetto", oggetto).single()).data!.client_id;
+  expect(await assegnata("%AKRAM CHAFKOU%")).toBe(chafki);
+  expect(await assegnata("%BRAHIMOU%")).toBe(solo);
+});
