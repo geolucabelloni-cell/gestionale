@@ -10,6 +10,7 @@ import {
   assegnaPec,
   attivaSollecito,
   controllaOra,
+  riprovaAbbinamento,
   ignoraPec,
   inviaSollecitoOra,
   praticheCliente,
@@ -49,6 +50,18 @@ export function ControllaOra() {
       <button className="btn-primary" disabled={inCorso} onClick={() => esegui(controllaOra)}>
         <RefreshCw size={16} className={inCorso ? "animate-spin" : ""} /> {inCorso ? "Controllo in corso…" : "Controlla ora"}
       </button>
+    </div>
+  );
+}
+
+export function RiprovaAbbinamento() {
+  const { esito, inCorso, esegui } = useAzione();
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button className="btn-secondary" disabled={inCorso} onClick={() => esegui(riprovaAbbinamento)}>
+        <RefreshCw size={16} className={inCorso ? "animate-spin" : ""} /> {inCorso ? "Abbinamento in corso…" : "Riprova l'abbinamento automatico"}
+      </button>
+      <Messaggio esito={esito} />
     </div>
   );
 }

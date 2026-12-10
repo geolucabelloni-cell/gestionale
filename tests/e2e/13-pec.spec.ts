@@ -119,16 +119,14 @@ test("sollecito: programmato, inviato con conferma, ricevute collegate, si ferma
   const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Ricongiungimento familiare" }).select("id").single();
   const percorso = `${sede}/${cliente}/nulla-osta.pdf`;
   await db.storage.from("documenti").upload(percorso, new Blob(["%PDF-1.4 nulla osta"]), { contentType: "application/pdf" });
-  await db
-    .from("documents")
-    .insert({
-      client_id: cliente,
-      office_id: sede,
-      case_id: pratica!.id,
-      nome: "Richiesta nulla osta.pdf",
-      storage_path: percorso,
-      mime_type: "application/pdf",
-    });
+  await db.from("documents").insert({
+    client_id: cliente,
+    office_id: sede,
+    case_id: pratica!.id,
+    nome: "Richiesta nulla osta.pdf",
+    storage_path: percorso,
+    mime_type: "application/pdf",
+  });
 
   await accedi(page);
   await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
@@ -221,4 +219,28 @@ test("PEC non consegnata: attività per l'operatore; tag dalla firma delle PEC i
   await page.goto("/pec?vista=inviate");
   await expect(page.getByRole("listitem").filter({ hasText: "SOLLECITO - MAROUANI LINA" }).getByText("Non consegnata")).toBeVisible();
   expect(s).toBeTruthy();
+});
+
+test("PEC arrivata prima dell'importazione dei clienti: «Riprova l'abbinamento automatico» la collega", async ({ page }) => {
+  await inArrivo({
+    da: "protocollo.questura@pec.interno.it",
+    oggetto: "Convocazione OUEDRAOGO Salif",
+    testo: "Si convoca per il ritiro del permesso di soggiorno.",
+  });
+  await accedi(page);
+  await controlla(page);
+  await page.goto("/pec");
+  const riga = page.getByRole("listitem").filter({ hasText: "Convocazione OUEDRAOGO Salif" });
+  await expect(riga.getByText("Nessun cliente riconosciuto")).toBeVisible();
+
+  // ora il cliente c'è (es. importato da TeamSystem)
+  const sede = await sedeDiProva();
+  const cliente = await creaCliente({ nome: "Salif", cognome: "Ouedraogo" });
+  const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Rinnovo permesso" }).select("id").single();
+  await page.getByRole("button", { name: "Riprova l'abbinamento automatico" }).click();
+  await expect(page.getByText(/1 assegnate in automatico/)).toBeVisible();
+  await expect(page.getByText("Nessuna PEC da smistare. 🎉")).toBeVisible();
+  const { data: pec } = await db.from("pec_messaggi").select("client_id, case_id, smistamento").eq("oggetto", "Convocazione OUEDRAOGO Salif").single();
+  expect(pec).toEqual({ client_id: cliente, case_id: pratica!.id, smistamento: "automatica" });
+  expect(await cartellaDi(cliente, "PEC ricevuta - Convocazione OUEDRAOGO Salif%")).toBe(oggiCartella());
 });

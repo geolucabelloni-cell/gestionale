@@ -5,7 +5,9 @@ import { data as fmtData } from "@/lib/format";
 import { oggiRoma } from "@/lib/tempo";
 import { SELECT_PEC, statiConsegna, TIPI_RICEVUTA } from "@/lib/pec/vista";
 import { ElencoPec } from "@/components/pec/elenco";
-import { AzioniSollecito, ControllaOra } from "@/components/pec/azioni";
+import { AzioniSollecito, ControllaOra, RiprovaAbbinamento } from "@/components/pec/azioni";
+
+export const maxDuration = 300; // «Riprova l'abbinamento» con molte PEC
 
 const VISTE = [
   { id: "da_smistare", label: "Da smistare" },
@@ -133,6 +135,7 @@ export default async function PecPage({ searchParams }: PageProps<"/pec">) {
             PEC che non è stato possibile collegare con certezza a un cliente: scegli cliente e pratica. Allegati e nota nel diario vengono creati in
             automatico.
           </p>
+          {messaggi.length > 0 && <RiprovaAbbinamento />}
           <ElencoPec messaggi={messaggi} clienti={mappaClienti} pratiche={mappaPratiche} vuoto="Nessuna PEC da smistare. 🎉" smista />
         </>
       )}

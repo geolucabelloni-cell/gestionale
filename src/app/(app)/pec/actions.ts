@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { richiediProfilo, type Profilo } from "@/lib/auth";
 import { cifra } from "@/lib/cifratura";
 import { oggiRoma, aggiungiGiorni } from "@/lib/tempo";
-import { apriCasellaSede, assegna, controllaPec } from "@/lib/pec/elabora";
+import { apriCasellaSede, assegna, controllaPec, riprovaSmistamento } from "@/lib/pec/elabora";
 import { inviaAutomatici, inviaSollecito } from "@/lib/pec/solleciti";
 
 type Esito = { errore?: string; ok?: string } | null;
@@ -94,6 +94,16 @@ export async function controllaOra(): Promise<Esito> {
   if (r.saltato) return { errore: "Casella PEC non configurata (Impostazioni → PEC)" };
   return {
     ok: `Letti ${r.letti} messaggi: ${r.smistati} assegnati alle pratiche, ${r.daSmistare} da smistare${r.solleciti ? `, ${r.solleciti} solleciti inviati` : ""}`,
+  };
+}
+
+export async function riprovaAbbinamento(): Promise<Esito> {
+  const p = await richiediProfilo();
+  if (!p.office_id) return { errore: "Nessuna sede" };
+  const r = await riprovaSmistamento(createAdminClient(), p.office_id);
+  aggiorna();
+  return {
+    ok: `Riprovate ${r.provate} PEC: ${r.assegnate} assegnate in automatico${r.rimaste ? `, ${r.rimaste} ancora da smistare${r.provate < r.rimaste + r.assegnate ? " (premi di nuovo per continuare)" : ""}` : ""}`,
   };
 }
 

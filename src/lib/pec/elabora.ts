@@ -200,6 +200,7 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
 async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata" | "da_smistare"> {
   const cand = await candidati(admin, rec.office_id, m);
   let scelta: { client_id: string | null; case_id: string | null; certo: boolean; riassunto: string; azione: string | null; scadenza: string | null } | null = null;
+  let erroreAi = false;
   if (aiDisponibile() && cand.length) {
     try {
       scelta = await analizzaPec({
@@ -214,17 +215,54 @@ async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata"
       });
     } catch (e) {
       console.error("[pec] analisi AI non riuscita", e);
+      erroreAi = true;
     }
   } else if (cand.length === 1 && (indizi(`${m.oggetto}\n${m.testo}`).tag.length || indizi(`${m.oggetto}\n${m.testo}`).codiciFiscali.length)) {
     // senza AI: un solo candidato trovato con tag o codice fiscale
     scelta = { client_id: cand[0].client_id, case_id: cand[0].pratiche.length === 1 ? cand[0].pratiche[0].id : null, certo: true, riassunto: "", azione: null, scadenza: null };
   }
-  await admin.from("pec_messaggi").update({ ai_riassunto: scelta?.riassunto || null, ai_motivo: scelta ? null : cand.length ? "Abbinamento incerto" : "Nessun cliente riconosciuto" }).eq("id", rec.id);
+  const proposta = scelta?.client_id ? cand.find((c) => c.client_id === scelta!.client_id)?.descrizione.split(",")[0] : null;
+  const motivo = !cand.length
+    ? "Nessun cliente riconosciuto"
+    : erroreAi
+      ? "Analisi AI non riuscita: usa «Riprova l'abbinamento automatico»"
+      : proposta
+        ? `Abbinamento incerto (proposta: ${proposta})`
+        : `Abbinamento incerto (possibili: ${cand.slice(0, 3).map((c) => c.descrizione.split(",")[0]).join("; ")})`;
+  await admin.from("pec_messaggi").update({ ai_riassunto: scelta?.riassunto || null, ai_motivo: scelta?.client_id && scelta.certo ? null : motivo }).eq("id", rec.id);
   if (scelta?.client_id && scelta.certo) {
     await assegna(admin, rec.id, scelta.client_id, scelta.case_id, { automatica: true, azione: scelta.azione, scadenza: scelta.scadenza, allegati: m.allegati });
     return "smistata";
   }
   return "da_smistare";
+}
+
+/**
+ * Riprova lo smistamento automatico delle PEC rimaste «da smistare» (es. lette prima dell'importazione dei clienti).
+ * Si ferma alla scadenza: le altre restano per il giro successivo.
+ */
+export async function riprovaSmistamento(admin: Db, officeId: string, secondi = 200) {
+  const scadenza = Date.now() + secondi * 1000;
+  const esito = { provate: 0, assegnate: 0, rimaste: 0 };
+  const { data: lista } = await admin
+    .from("pec_messaggi")
+    .select("*")
+    .eq("office_id", officeId)
+    .eq("smistamento", "da_smistare")
+    .not("storage_path", "is", null)
+    .order("data", { ascending: false })
+    .limit(500);
+  for (const rec of lista ?? []) {
+    if (Date.now() > scadenza) break;
+    const { data: file } = await admin.storage.from(BUCKET_PEC).download(rec.storage_path!);
+    if (!file) continue;
+    esito.provate++;
+    const m = await leggiMessaggio(Buffer.from(await file.arrayBuffer()), rec.direzione === "out");
+    if ((await smista(admin, rec, m)) === "smistata") esito.assegnate++;
+  }
+  const { count } = await admin.from("pec_messaggi").select("id", { count: "exact", head: true }).eq("office_id", officeId).eq("smistamento", "da_smistare");
+  esito.rimaste = count ?? 0;
+  return esito;
 }
 
 // ---------------------------------------------------------------------
