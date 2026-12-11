@@ -40,16 +40,22 @@ async function controlla(page: Page) {
 
 test.describe.configure({ mode: "serial" });
 
+/** Nessuna casella collegata, nessuna PEC e nessun cliente di queste prove: così anche un nuovo tentativo riparte pulito. */
+async function ripulisci() {
+  await db.from("offices").update({ pec_indirizzo: null, pec_ultimo_controllo: null, pec_errore: null }).not("id", "is", null);
+  await db.from("office_secrets").update({ pec_password_cifrata: null, pec_uid_arrivo: 0, pec_uid_inviate: 0 }).not("office_id", "is", null);
+  await db.from("pec_messaggi").delete().not("id", "is", null);
+  await db.from("clients").delete().in("cognome", ["Zahrani", "Belmonte", "Haddadi", "Marouani", "Ouedraogo", "Elserafo", "Valverdi", "Chafkou", "Brahimou"]);
+  await db.from("offices").delete().in("nome", ["Sede dei clienti", "Seconda sede"]);
+}
+
 test.beforeAll(async () => {
   await fetch(`${SERVIZI}/__azzera`, { method: "POST" });
+  await ripulisci();
 });
 
-test.afterAll(async () => {
-  // le altre prove non devono trovare una casella collegata
-  const sede = await sedeDiProva();
-  await db.from("offices").update({ pec_indirizzo: null, pec_ultimo_controllo: null, pec_errore: null }).eq("id", sede);
-  await db.from("office_secrets").update({ pec_password_cifrata: null, pec_uid_arrivo: 0, pec_uid_inviate: 0 }).eq("office_id", sede);
-});
+// le altre prove non devono trovare una casella collegata
+test.afterAll(ripulisci);
 
 test("casella PEC: collegamento, PEC assegnata da sola alla pratica, smistamento a mano", async ({ page }) => {
   const sede = await sedeDiProva();

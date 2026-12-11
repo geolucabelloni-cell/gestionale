@@ -135,7 +135,7 @@ export default async function PecPage({ searchParams }: PageProps<"/pec">) {
             PEC che non è stato possibile collegare con certezza a un cliente: scegli cliente e pratica. Allegati e nota nel diario vengono creati in
             automatico.
           </p>
-          {messaggi.length > 0 && <RiprovaAbbinamento />}
+          <RiprovaAbbinamento ciSonoPec={messaggi.length > 0} />
           <ElencoPec messaggi={messaggi} clienti={mappaClienti} pratiche={mappaPratiche} vuoto="Nessuna PEC da smistare. 🎉" smista />
         </>
       )}

@@ -55,13 +55,17 @@ export function ControllaOra() {
   );
 }
 
-export function RiprovaAbbinamento() {
+/** Resta sulla pagina anche quando non ci sono più PEC da smistare, così l'esito dell'ultimo giro rimane visibile. */
+export function RiprovaAbbinamento({ ciSonoPec }: { ciSonoPec: boolean }) {
   const { esito, inCorso, esegui } = useAzione();
+  if (!ciSonoPec && !esito) return null;
   return (
     <div className="flex flex-wrap items-center gap-3">
-      <button className="btn-secondary" disabled={inCorso} onClick={() => esegui(riprovaAbbinamento)}>
-        <RefreshCw size={16} className={inCorso ? "animate-spin" : ""} /> {inCorso ? "Abbinamento in corso…" : "Riprova l'abbinamento automatico"}
-      </button>
+      {ciSonoPec && (
+        <button className="btn-secondary" disabled={inCorso} onClick={() => esegui(riprovaAbbinamento)}>
+          <RefreshCw size={16} className={inCorso ? "animate-spin" : ""} /> {inCorso ? "Abbinamento in corso…" : "Riprova l'abbinamento automatico"}
+        </button>
+      )}
       <Messaggio esito={esito} />
     </div>
   );
@@ -363,7 +367,8 @@ export function ImpostazioniPec({
           Salva casella PEC
         </button>
       </div>
-      {sede.pec_indirizzo && altreSedi.length > 0 && (
+      {/* resta visibile dopo lo spostamento, per mostrarne l'esito */}
+      {(sede.pec_indirizzo || sposta.esito) && altreSedi.length > 0 && (
         <div className="flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3 sm:col-span-2">
           <div>
             <label className="label" htmlFor="sposta-pec">
@@ -381,7 +386,7 @@ export function ImpostazioniPec({
           <button
             type="button"
             className="btn-secondary"
-            disabled={!destinazione || sposta.inCorso}
+            disabled={!destinazione || sposta.inCorso || !sede.pec_indirizzo}
             onClick={() => sposta.esegui(() => spostaCasellaPec(officeId, destinazione), "Spostare la casella PEC e le PEC non assegnate nella sede scelta?")}
           >
             {sposta.inCorso ? "Spostamento e abbinamento in corso…" : "Sposta"}
