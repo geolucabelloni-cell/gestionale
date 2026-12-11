@@ -100,6 +100,34 @@ export async function reimpostaPassword(userId: string, password: string) {
   return error ? { errore: error.message } : { ok: "Password aggiornata" };
 }
 
+/** Telefono perso o cambiato: toglie le app di autenticazione dell'utente, che al prossimo accesso ne attiverà una nuova. */
+export async function azzeraDoppioControllo(userId: string) {
+  const p = await richiediProfilo();
+  const admin = createAdminClient();
+  const { data: u } = await admin.from("profiles").select("office_id, ruolo").eq("id", userId).single();
+  if (!u || userId === p.id || !puoGestireSede(p, u.office_id ?? "") || (p.ruolo !== "admin_rete" && u.ruolo !== "operatore")) return { errore: "Non autorizzato" };
+  const { data, error } = await admin.auth.admin.mfa.listFactors({ userId });
+  if (error) return { errore: error.message };
+  for (const f of data.factors) await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
+  await admin.from("audit_log").insert({ azione: "azzera_doppio_controllo", entita: "profiles", entita_id: userId, office_id: u.office_id, user_id: p.id });
+  revalidatePath("/impostazioni");
+  return { ok: "Doppio controllo azzerato: al prossimo accesso l'utente collegherà il nuovo telefono" };
+}
+
+/** Sede centrale: rende obbligatorio (o facoltativo) il doppio controllo per tutti gli utenti. */
+export async function impostaMfaObbligatoria(attiva: boolean) {
+  const p = await richiediProfilo();
+  if (p.ruolo !== "admin_rete") return { errore: "Non autorizzato" };
+  const supabase = await createClient();
+  const [{ data: sessione }, { data: fattori }] = await Promise.all([supabase.auth.getClaims(), supabase.auth.mfa.listFactors()]);
+  if (attiva && (sessione?.claims?.aal !== "aal2" || !(fattori?.totp ?? []).some((f) => f.status === "verified")))
+    return { errore: "Prima attiva il doppio controllo sul tuo utente (Il mio profilo → Doppio controllo)" };
+  const { error } = await supabase.from("impostazioni_rete").upsert({ chiave: "mfa_obbligatoria", valore: attiva, aggiornato_at: new Date().toISOString(), aggiornato_da: p.id });
+  if (error) return { errore: error.message };
+  await supabase.from("audit_log").insert({ azione: attiva ? "mfa_obbligatoria_accesa" : "mfa_obbligatoria_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
+  return { ok: attiva ? "Doppio controllo obbligatorio: chi non l'ha attivato lo attiverà al prossimo clic" : "Doppio controllo facoltativo" };
+}
+
 /** Sede centrale: apre una nuova sede in franchising con il suo titolare. */
 export async function creaSede(_: Esito, f: FormData): Promise<Esito> {
   const p = await richiediProfilo();

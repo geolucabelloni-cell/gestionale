@@ -1,6 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { mfaOk } from "@/lib/doppio-controllo";
 
+/** Pagine raggiungibili dopo la password ma prima del codice di verifica. */
+const LIBERE_SENZA_CODICE = ["/verifica", "/auth/esci", "/reimposta-password"];
 const PUBBLICHE = ["/login", "/password-dimenticata", "/auth/conferma", "/api/whatsapp/webhook", "/api/callbell/webhook", "/api/cron"];
 
 export async function updateSession(request: NextRequest) {
@@ -48,6 +51,17 @@ export async function updateSession(request: NextRequest) {
     url.pathname = "/login";
     url.search = "";
     return NextResponse.redirect(url);
+  }
+  // doppio controllo: chi deve inserire il codice dell'app (o attivarla) va alla pagina di verifica.
+  // Le API rispondono da sole (le regole del database non danno dati senza il codice).
+  if (user && !pubblica && data?.claims?.aal !== "aal2" && !LIBERE_SENZA_CODICE.some((p) => path === p || path.startsWith(p + "/"))) {
+    if (!(await mfaOk(supabase))) {
+      if (path.startsWith("/api/")) return NextResponse.json({ errore: "Serve il codice di verifica" }, { status: 401 });
+      const url = request.nextUrl.clone();
+      url.pathname = "/verifica";
+      url.search = "";
+      return NextResponse.redirect(url);
+    }
   }
   return response;
 }

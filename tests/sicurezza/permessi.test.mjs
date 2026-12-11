@@ -330,3 +330,44 @@ describe("11. PEC", () => {
     assert.equal(r.data.office_id, d.milano);
   });
 });
+
+describe("12. doppio controllo all'accesso", () => {
+  const TABELLE_MFA = ["clients", "client_notes", "cases", "documents", "payments", "appointments", "tasks", "whatsapp_messages", "pec_messaggi", "profiles", "offices"];
+  before(async () => {
+    const { codiceTotp } = await import("../supporto/totp.mjs");
+    // l'utente collega l'app (sessione completa), poi rientra con la sola password
+    d.mfa = await utente("conapp@milano.test", "titolare", d.milano);
+    const { data: f } = await d.mfa.c.auth.mfa.enroll({ factorType: "totp" });
+    const v = await d.mfa.c.auth.mfa.challengeAndVerify({ factorId: f.id, code: codiceTotp(f.totp.secret) });
+    if (v.error) throw v.error;
+    d.mfaCompleta = d.mfa.c;
+    d.soloPassword = nuovo();
+    await d.soloPassword.auth.signInWithPassword({ email: "conapp@milano.test", password: PW });
+  });
+  for (const t of TABELLE_MFA)
+    test(`con la sola password (app collegata) non legge ${t}`, async () => {
+      const r = await d.soloPassword.from(t).select("*").neq("id", d.mfa.id);
+      assert.ok(bloccato(r), `${t}: ${r.data?.length} righe`);
+    });
+  test("con la sola password non scarica file", async () => assert.ok(conErrore(await d.soloPassword.storage.from("documenti").download(d.file))));
+  test("con la sola password non usa la ricerca", async () => assert.ok(bloccato(await d.soloPassword.rpc("cerca_clienti", { termini: ["benali"] }))));
+  test("con la sola password non scrive", async () => assert.ok(conErrore(await d.soloPassword.from("client_notes").insert({ client_id: d.cli, office_id: d.milano, numero: 0, testo: "x" }))));
+  test("con la sola password non manda clienti nel cestino", async () => {
+    await d.soloPassword.rpc("cestina_cliente", { cliente: d.cli }).then(() => {}, () => {});
+    const { data } = await admin.from("clients").select("eliminato_at").eq("id", d.cli).single();
+    assert.equal(data.eliminato_at, null);
+  });
+  test("con il codice dell'app legge i dati della sua sede (consentito)", async () => assert.ok(!bloccato(await d.mfaCompleta.from("clients").select("id").eq("id", d.cli))));
+  test("chi non è sede centrale non rende facoltativo il doppio controllo", async () =>
+    assert.ok(bloccato(await d.mfaCompleta.from("impostazioni_rete").update({ valore: false }).eq("chiave", "mfa_obbligatoria").select())));
+  test("obbligatorio per tutti: chi non ha l'app non vede nulla finché non la collega", async () => {
+    await admin.from("impostazioni_rete").upsert({ chiave: "mfa_obbligatoria", valore: true });
+    try {
+      const r = await d.op2.c.from("clients").select("id");
+      assert.ok(bloccato(r));
+    } finally {
+      await admin.from("impostazioni_rete").upsert({ chiave: "mfa_obbligatoria", valore: false });
+    }
+    assert.ok(!bloccato(await d.op2.c.from("clients").select("id").eq("id", d.cli)));
+  });
+});

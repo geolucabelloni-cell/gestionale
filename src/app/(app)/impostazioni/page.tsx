@@ -25,6 +25,10 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
   const { data: sede } = await supabase.from("offices").select("*").eq("id", officeId).maybeSingle();
   if (!sede) notFound();
   const { data: utenti } = await supabase.from("profiles").select("id, nome_completo, email, ruolo, attivo").eq("office_id", officeId).order("nome_completo");
+  // doppio controllo degli utenti (dati di accesso: solo con la chiave di servizio)
+  const adminAuth = createAdminClient().auth.admin;
+  const fattori = await Promise.all((utenti ?? []).map(async (u) => ({ id: u.id, f: (await adminAuth.mfa.listFactors({ userId: u.id })).data?.factors ?? [] })));
+  const conDoppioControllo = new Set(fattori.filter((x) => x.f.some((f) => f.status === "verified")).map((x) => x.id));
   const { data: statoBackup } = await supabase.from("impostazioni_rete").select("valore").eq("chiave", "backup_stato").maybeSingle();
   const { data: segreto } = await createAdminClient()
     .from("office_secrets")
@@ -102,16 +106,20 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
               <div className="flex-1">
                 <div className={`font-medium ${u.attivo ? "" : "text-slate-400 line-through"}`}>{u.nome_completo || u.email}</div>
                 <div className="text-xs text-slate-500">
-                  {u.email} · {ETICHETTE_RUOLO[u.ruolo]}
+                  {u.email} · {ETICHETTE_RUOLO[u.ruolo]} ·{" "}
+                  {conDoppioControllo.has(u.id) ? <span className="text-green-700">doppio controllo attivo</span> : <span className="text-amber-700">senza doppio controllo</span>}
                 </div>
               </div>
-              {u.id !== p.id && (p.ruolo === "admin_rete" || u.ruolo === "operatore") && <AzioniUtente userId={u.id} attivo={u.attivo} />}
+              {u.id !== p.id && (p.ruolo === "admin_rete" || u.ruolo === "operatore") && <AzioniUtente userId={u.id} attivo={u.attivo} doppioControllo={conDoppioControllo.has(u.id)} />}
             </div>
           ))}
         </div>
         <FormUtente officeId={officeId} ruoli={p.ruolo === "admin_rete" ? ["operatore", "titolare", "admin_rete"] : ["operatore"]} />
       </section>
-      {p.ruolo === "admin_rete" && <Avanzate importazione={await importazioneAttiva(supabase)} />}
+      {p.ruolo === "admin_rete" && <Avanzate
+          importazione={await importazioneAttiva(supabase)}
+          mfaObbligatoria={(await supabase.from("impostazioni_rete").select("valore").eq("chiave", "mfa_obbligatoria").maybeSingle()).data?.valore === true}
+        />}
     </div>
   );
 }

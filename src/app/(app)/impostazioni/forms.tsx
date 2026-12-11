@@ -2,7 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { inviaSenzaReset } from "@/lib/form";
-import { creaUtente, impostaAttivo, reimpostaPassword, salvaSede } from "./actions";
+import { creaUtente, impostaAttivo, reimpostaPassword, salvaSede, azzeraDoppioControllo } from "./actions";
 import { ETICHETTE_RUOLO_CLIENT } from "./etichette";
 import type { Database } from "@/lib/database.types";
 
@@ -182,10 +182,22 @@ export function FormUtente({ officeId, ruoli }: { officeId: string; ruoli: strin
   );
 }
 
-export function AzioniUtente({ userId, attivo }: { userId: string; attivo: boolean }) {
+export function AzioniUtente({ userId, attivo, doppioControllo }: { userId: string; attivo: boolean; doppioControllo: boolean }) {
   const [inCorso, avvia] = useTransition();
   return (
     <div className="flex gap-1">
+      {doppioControllo && (
+        <button
+          className="btn-ghost text-xs"
+          disabled={inCorso}
+          title="Telefono perso o cambiato: al prossimo accesso collegherà quello nuovo"
+          onClick={() => {
+            if (confirm("Azzerare il doppio controllo di questo utente? Al prossimo accesso dovrà collegare di nuovo il telefono.")) avvia(async () => alert((await azzeraDoppioControllo(userId)).errore ?? "Doppio controllo azzerato"));
+          }}
+        >
+          Azzera doppio controllo
+        </button>
+      )}
       <button
         className="btn-ghost text-xs"
         disabled={inCorso}

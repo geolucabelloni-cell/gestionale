@@ -923,6 +923,9 @@ isOneToOne: false
 "is_admin_rete":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"mfa_ok":
+{ Args: Record<PropertyKey, never>; Returns: boolean
+                           },
 "pratica_nel_cestino":
 { Args: { "pratica": string }; Returns: boolean
                            },
