@@ -27,20 +27,21 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
   }
   if (!officeId) notFound();
 
-  const [{ data: messaggi }, { data: cliente }, { data: sede }] = await Promise.all([
+  const [{ data: recenti }, { data: cliente }, { data: sede }] = await Promise.all([
     supabase
       .from("whatsapp_messages")
       .select("id, direzione, testo, tipo, created_at, ai_gestito, ai_categoria, ai_bozza, ai_motivo, da_gestire, document_id, stato_invio, nome_profilo, media_path")
       .eq("office_id", officeId)
       .eq("telefono", telefono)
-      .order("created_at", { ascending: true })
-      .limit(300),
+      .order("created_at", { ascending: false })
+      .limit(300), // gli ultimi 300 (poi in ordine di data, dal più vecchio)
     supabase.from("clients").select("id, nome, cognome").eq("office_id", officeId).eq("telefono", telefono).limit(1).maybeSingle(),
     supabase.from("offices").select("nome").eq("id", officeId).single(),
   ]);
 
   if (!sede) notFound(); // la sede non è accessibile a questo utente
   const sedeCanale = await caricaSede(officeId);
+  const messaggi = [...(recenti ?? [])].reverse(); // dal più vecchio al più recente
   const ultimaDaGestire = [...(messaggi ?? [])].reverse().find((m) => m.da_gestire);
   const nomeProfilo = [...(messaggi ?? [])].reverse().find((m) => m.nome_profilo)?.nome_profilo;
   const allegatiInSospeso = (messaggi ?? []).filter((m) => m.media_path).length;

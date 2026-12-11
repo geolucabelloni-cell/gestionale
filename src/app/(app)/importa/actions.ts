@@ -1,5 +1,7 @@
 "use server";
 
+import { aPezzi, tutteLeRighe } from "@/lib/tutte-le-righe";
+
 import { createClient } from "@/lib/supabase/server";
 import { richiediRuolo } from "@/lib/auth";
 import { normalizzaTelefono } from "@/lib/telefono";
@@ -43,12 +45,13 @@ export async function importaClienti(officeId: string, righe: Riga[]) {
   const codici = righe.map((r) => v(r, "codice_esterno")).filter(Boolean) as string[];
   const cfs = righe.map((r) => v(r, "codice_fiscale")?.toUpperCase()).filter(Boolean) as string[];
   const esistenti = new Map<string, string>();
-  if (codici.length) {
-    const { data } = await supabase.from("clients").select("id, codice_esterno").eq("office_id", officeId).in("codice_esterno", codici);
+  // a pezzi: con migliaia di righe una sola richiesta si fermerebbe a 1000 (e creerebbe doppioni)
+  for (const pezzo of aPezzi(codici)) {
+    const { data } = await supabase.from("clients").select("id, codice_esterno").eq("office_id", officeId).in("codice_esterno", pezzo);
     for (const c of data ?? []) esistenti.set("cod:" + c.codice_esterno, c.id);
   }
-  if (cfs.length) {
-    const { data } = await supabase.from("clients").select("id, codice_fiscale").eq("office_id", officeId).in("codice_fiscale", cfs);
+  for (const pezzo of aPezzi(cfs)) {
+    const { data } = await supabase.from("clients").select("id, codice_fiscale").eq("office_id", officeId).in("codice_fiscale", pezzo);
     for (const c of data ?? []) esistenti.set("cf:" + c.codice_fiscale, c.id);
   }
 
@@ -110,7 +113,10 @@ export async function importaNote(officeId: string, righe: Riga[]) {
   const p = await autorizza();
   if (p.ruolo !== "admin_rete" && officeId !== p.office_id) return { errore: "Sede non valida" };
   const supabase = await createClient();
-  const { data: clienti } = await supabase.from("clients").select("id, codice_esterno, codice_fiscale, nome, cognome").eq("office_id", officeId).limit(100000);
+  // tutti i clienti della sede (a pagine: ogni richiesta ne restituisce al massimo 1000)
+  const clienti = await tutteLeRighe((da, a) =>
+    supabase.from("clients").select("id, codice_esterno, codice_fiscale, nome, cognome").eq("office_id", officeId).order("id").range(da, a),
+  );
   const perCod = new Map<string, string>();
   const perCf = new Map<string, string>();
   const perNome = new Map<string, string>();

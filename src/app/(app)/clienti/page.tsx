@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { tutteLeRighe } from "@/lib/tutte-le-righe";
 import { Plus, Search } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { queryClienti } from "@/lib/ricerca";
@@ -32,7 +33,10 @@ export default async function ClientiPage({ searchParams }: PageProps<"/clienti"
   const [{ data: pratiche }, { data: visite }] = ids.length
     ? await Promise.all([
         supabase.from("cases").select("client_id, tipo, stato").in("client_id", ids).not("stato", "in", "(conclusa_positiva,conclusa_negativa,archiviata)"),
-        supabase.from("client_notes").select("client_id, data_visita").in("client_id", ids).order("data_visita", { ascending: false }).limit(3000),
+        // tutte le date di visita di questi clienti (a pagine: al massimo 1000 righe per richiesta)
+        tutteLeRighe((da, a) => supabase.from("client_notes").select("client_id, data_visita").in("client_id", ids).order("data_visita", { ascending: false }).order("id").range(da, a)).then(
+          (data) => ({ data }),
+        ),
       ])
     : [{ data: [] }, { data: [] }];
   const ultimaVisita = new Map<string, string>();

@@ -8,19 +8,21 @@ export default async function RetePage() {
   await richiediRuolo("admin_rete");
   const supabase = await createClient();
   const da30 = istanteFa(30);
-  const [{ data: sedi }, { data: clienti }, { data: utenti }, { data: note30 }, { data: ai30 }] = await Promise.all([
-    supabase.from("offices").select("id, nome, citta, attiva, wa_phone_number_id, ai_risposta_automatica, created_at").order("nome"),
-    supabase.from("clients").select("office_id"),
-    supabase.from("profiles").select("office_id").eq("attivo", true),
-    supabase.from("client_notes").select("office_id").gte("created_at", da30),
-    supabase.from("whatsapp_messages").select("office_id").eq("ai_gestito", true).eq("direzione", "out").gte("created_at", da30),
-  ]);
-  const conta = (rows: { office_id: string | null }[] | null) => {
-    const m = new Map<string, number>();
-    for (const r of rows ?? []) if (r.office_id) m.set(r.office_id, (m.get(r.office_id) ?? 0) + 1);
-    return m;
-  };
-  const [nCli, nUt, nNote, nAi] = [conta(clienti), conta(utenti), conta(note30), conta(ai30)];
+  const { data: sedi } = await supabase.from("offices").select("id, nome, citta, attiva, wa_phone_number_id, ai_risposta_automatica, created_at").order("nome");
+  // conteggi esatti chiesti al database, sede per sede (scaricare le righe e contarle si fermerebbe a 1000)
+  const conteggi = await Promise.all(
+    (sedi ?? []).map(async (s) => {
+      const [c, u, n, a] = await Promise.all([
+        supabase.from("clients").select("id", { count: "exact", head: true }).eq("office_id", s.id),
+        supabase.from("profiles").select("id", { count: "exact", head: true }).eq("office_id", s.id).eq("attivo", true),
+        supabase.from("client_notes").select("id", { count: "exact", head: true }).eq("office_id", s.id).gte("created_at", da30),
+        supabase.from("whatsapp_messages").select("id", { count: "exact", head: true }).eq("office_id", s.id).eq("ai_gestito", true).eq("direzione", "out").gte("created_at", da30),
+      ]);
+      return [s.id, [c.count ?? 0, u.count ?? 0, n.count ?? 0, a.count ?? 0]] as const;
+    }),
+  );
+  const mappa = (i: number) => new Map(conteggi.map(([id, v]) => [id, v[i]]));
+  const [nCli, nUt, nNote, nAi] = [mappa(0), mappa(1), mappa(2), mappa(3)];
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">

@@ -290,8 +290,8 @@ async function SchedaWhatsapp({ clientId, telefono }: { clientId: string; telefo
     .from("whatsapp_messages")
     .select("id, direzione, testo, tipo, created_at, ai_gestito, ai_categoria, da_gestire, document_id, stato_invio")
     .eq("client_id", clientId)
-    .order("created_at", { ascending: true })
-    .limit(300);
+    .order("created_at", { ascending: false })
+    .limit(300); // gli ultimi 300 (poi in ordine di data, dal più vecchio)
   return (
     <div className="card p-4">
       {telefono && (
@@ -301,7 +301,7 @@ async function SchedaWhatsapp({ clientId, telefono }: { clientId: string; telefo
           </Link>
         </div>
       )}
-      <ChatWhatsapp messaggi={messaggi ?? []} />
+      <ChatWhatsapp messaggi={[...(messaggi ?? [])].reverse()} />
     </div>
   );
 }

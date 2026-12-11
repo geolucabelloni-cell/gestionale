@@ -8,6 +8,7 @@ import { richiediProfilo } from "@/lib/auth";
 import { caricaAttivita } from "@/lib/attivita";
 import { operatoriVisibili } from "@/lib/agenda";
 import { ListaAttivita } from "@/components/attivita/lista-attivita";
+import { tutteLeRighe } from "@/lib/tutte-le-righe";
 
 const FINESTRE = [30, 60, 90, 180];
 
@@ -27,27 +28,41 @@ export default async function ScadenzePage({ searchParams }: PageProps<"/scadenz
   const fine = dataTraGiorni(giorni);
   const scadutiDa = dataTraGiorni(-60);
 
-  const [permessi, passaporti, pratiche] = await Promise.all([
-    supabase
-      .from("clients")
-      .select("id, nome, cognome, telefono, permesso_tipo, permesso_scadenza")
-      .gte("permesso_scadenza", scadutiDa)
-      .lte("permesso_scadenza", fine)
-      .order("permesso_scadenza"),
-    supabase
-      .from("clients")
-      .select("id, nome, cognome, telefono, passaporto_numero, passaporto_scadenza")
-      .gte("passaporto_scadenza", scadutiDa)
-      .lte("passaporto_scadenza", fine)
-      .order("passaporto_scadenza"),
-    supabase
-      .from("cases")
-      .select("id, tipo, stato, prossima_scadenza, client_id, clients(nome, cognome)")
-      .gte("prossima_scadenza", oggi)
-      .lte("prossima_scadenza", fine)
-      .not("stato", "in", "(conclusa_positiva,conclusa_negativa,archiviata)")
-      .order("prossima_scadenza"),
+  // tutte le scadenze del periodo, anche oltre le 1000 (il database ne restituisce al massimo 1000 per volta)
+  const [permessiTutti, passaportiTutti, praticheTutte] = await Promise.all([
+    tutteLeRighe((da, a) =>
+      supabase
+        .from("clients")
+        .select("id, nome, cognome, telefono, permesso_tipo, permesso_scadenza")
+        .gte("permesso_scadenza", scadutiDa)
+        .lte("permesso_scadenza", fine)
+        .order("permesso_scadenza")
+        .order("id")
+        .range(da, a),
+    ),
+    tutteLeRighe((da, a) =>
+      supabase
+        .from("clients")
+        .select("id, nome, cognome, telefono, passaporto_numero, passaporto_scadenza")
+        .gte("passaporto_scadenza", scadutiDa)
+        .lte("passaporto_scadenza", fine)
+        .order("passaporto_scadenza")
+        .order("id")
+        .range(da, a),
+    ),
+    tutteLeRighe((da, a) =>
+      supabase
+        .from("cases")
+        .select("id, tipo, stato, prossima_scadenza, client_id, clients(nome, cognome)")
+        .gte("prossima_scadenza", oggi)
+        .lte("prossima_scadenza", fine)
+        .not("stato", "in", "(conclusa_positiva,conclusa_negativa,archiviata)")
+        .order("prossima_scadenza")
+        .order("id")
+        .range(da, a),
+    ),
   ]);
+  const [permessi, passaporti, pratiche] = [{ data: permessiTutti }, { data: passaportiTutti }, { data: praticheTutte }];
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">

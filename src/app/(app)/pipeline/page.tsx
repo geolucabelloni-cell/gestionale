@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { tutteLeRighe } from "@/lib/tutte-le-righe";
 import { richiediProfilo } from "@/lib/auth";
 import { operatoriVisibili } from "@/lib/agenda";
 import { oggiRoma, romaToISO } from "@/lib/tempo";
@@ -27,7 +28,7 @@ export default async function PipelinePage({ searchParams }: PageProps<"/pipelin
   const [{ data: a }, { data: c }, { data: passaggi }, operatori, sedi] = await Promise.all([
     aperte,
     chiuse,
-    supabase.from("opportunita_storico").select("a").gte("created_at", inizioMese),
+    tutteLeRighe((da, fino) => supabase.from("opportunita_storico").select("a").gte("created_at", inizioMese).order("id").range(da, fino)).then((data) => ({ data })),
     operatoriVisibili(supabase),
     profilo.ruolo === "admin_rete" ? supabase.from("offices").select("id, nome").order("nome").then((r) => r.data ?? []) : Promise.resolve(undefined),
   ]);
