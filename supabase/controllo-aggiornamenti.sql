@@ -25,7 +25,8 @@ with c(n, nome, fatto) as (values
   (19, 'aggiornamento-19-ricerca.sql',                  pg_get_functiondef('public.cerca_clienti(text[], boolean)'::regprocedure) like '%note_generali%'),
   (20, 'aggiornamento-20-doppio-controllo.sql',         to_regprocedure('public.mfa_ok()') is not null),
   (21, 'aggiornamento-21-tentativi-accesso.sql',        to_regclass('public.tentativi_accesso') is not null),
-  (22, 'aggiornamento-22-velocita-molti-dati.sql',      to_regclass('public.conversazioni_wa') is not null and to_regprocedure('public.ids_per_parola(text, boolean)') is not null)
+  (22, 'aggiornamento-22-velocita-molti-dati.sql',      to_regclass('public.conversazioni_wa') is not null and to_regprocedure('public.ids_per_parola(text, boolean)') is not null
+                                                          and pg_get_functiondef('public.cerca_clienti(text[], boolean)'::regprocedure) like '%ids_per_parola%')
 )
 select n as numero, nome as file, case when fatto then 'fatto' else '>>> DA FARE <<<' end as stato
 from c order by n;

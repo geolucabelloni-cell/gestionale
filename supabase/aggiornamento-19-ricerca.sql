@@ -6,6 +6,11 @@
 -- codice anagrafica di TeamSystem arrivano lì) e per numero cliente del gestionale.
 -- Per il resto identica a prima: anagrafica, etichette, pratiche e (facoltativo) diario.
 -- =====================================================================
+-- Se l'aggiornamento 22 (ricerca veloce) è già stato eseguito, la ricerca è già completa: non viene toccata.
+do $agg19$
+begin
+  if to_regprocedure('public.ids_per_parola(text, boolean)') is null then
+    execute $sql$
 create or replace function public.cerca_clienti(termini text[], nel_diario boolean default true)
 returns setof public.clients
 language sql stable security invoker set search_path = public, extensions
@@ -34,6 +39,9 @@ as $$
       )
   )
 $$;
+    $sql$;
+  end if;
+end $agg19$;
 
 revoke execute on function public.cerca_clienti(text[], boolean) from public, anon;
 grant execute on function public.cerca_clienti(text[], boolean) to authenticated;
