@@ -1,3 +1,5 @@
+import { istanteFa } from "@/lib/format";
+import Link from "next/link";
 import { ImpostazioniPec } from "@/components/pec/azioni";
 import { SERVER_LEGALMAIL } from "@/lib/pec/casella";
 import { oggiRoma } from "@/lib/tempo";
@@ -29,6 +31,15 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
   const adminAuth = createAdminClient().auth.admin;
   const fattori = await Promise.all((utenti ?? []).map(async (u) => ({ id: u.id, f: (await adminAuth.mfa.listFactors({ userId: u.id })).data?.factors ?? [] })));
   const conDoppioControllo = new Set(fattori.filter((x) => x.f.some((f) => f.status === "verified")).map((x) => x.id));
+  // ultimo accesso: per la pulizia periodica degli account (chi non entra da 60 giorni va controllato)
+  const ultimoAccesso = new Map(
+    await Promise.all((utenti ?? []).map(async (u) => [u.id, (await adminAuth.getUserById(u.id)).data.user?.last_sign_in_at ?? null] as const)),
+  );
+  const limiteInattivi = istanteFa(60);
+  const daControllare = (id: string) => {
+    const t = ultimoAccesso.get(id);
+    return !t || t < limiteInattivi;
+  };
   const { data: statoBackup } = await supabase.from("impostazioni_rete").select("valore").eq("chiave", "backup_stato").maybeSingle();
   const { data: segreto } = await createAdminClient()
     .from("office_secrets")
@@ -108,6 +119,18 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
                 <div className="text-xs text-slate-500">
                   {u.email} · {ETICHETTE_RUOLO[u.ruolo]} ·{" "}
                   {conDoppioControllo.has(u.id) ? <span className="text-green-700">doppio controllo attivo</span> : <span className="text-amber-700">senza doppio controllo</span>}
+                </div>
+                <div className="text-xs text-slate-500">
+                  Ultimo accesso: {ultimoAccesso.get(u.id) ? new Date(ultimoAccesso.get(u.id)!).toLocaleString("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" }) : "mai"}
+                  {u.attivo && daControllare(u.id) && (
+                    <span className="ml-1 badge bg-amber-50 text-amber-800" title="Se non lavora più con voi, disattivalo">
+                      da controllare: nessun accesso da 60 giorni
+                    </span>
+                  )}
+                  {" · "}
+                  <Link href={`/registro?utente=${u.id}`} className="text-brand-700 hover:underline">
+                    accessi
+                  </Link>
                 </div>
               </div>
               {u.id !== p.id && (p.ruolo === "admin_rete" || u.ruolo === "operatore") && <AzioniUtente userId={u.id} attivo={u.attivo} doppioControllo={conDoppioControllo.has(u.id)} />}

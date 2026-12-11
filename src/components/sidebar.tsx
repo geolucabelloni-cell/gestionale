@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X, Trash2, Columns3, Mail } from "lucide-react";
+import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X, Trash2, Columns3, Mail, ScrollText } from "lucide-react";
 
 type Props = {
   nomeStudio: string;
@@ -32,6 +32,7 @@ export function Sidebar(p: Props) {
       ? [
           { href: "/modelli", label: "Modelli e checklist", icon: FileStack },
           { href: "/impostazioni", label: "Impostazioni sede", icon: Settings },
+          { href: "/registro", label: "Registro accessi", icon: ScrollText },
         ]
       : []),
     ...(p.ruoloCodice === "admin_rete" ? [{ href: "/rete", label: "Rete franchising", icon: Network }] : []),

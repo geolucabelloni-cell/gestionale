@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Pencil, Phone, Mail, MoreHorizontal } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { richiediProfilo } from "@/lib/auth";
+import { registraConsultazione } from "@/lib/consultazioni";
 import { aiDisponibile } from "@/lib/ai/claude";
 import { data, giorniA, istanteFa, LINGUE, ora, STATI_PRATICA } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
@@ -62,6 +63,7 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
     supabase.from("tasks").select("id, titolo, scadenza").eq("client_id", id).eq("stato", "da_fare").order("scadenza", { nullsFirst: false }).limit(3),
   ]);
   if (!c) notFound();
+  registraConsultazione({ utente: profilo.id, officeId: c.office_id, azione: "apre_scheda_cliente", entita: "clients", entitaId: c.id, dettagli: { nome: `${c.cognome} ${c.nome}` } });
   const CHIUSE = ["conclusa_positiva", "conclusa_negativa", "archiviata"];
   const praticheAperte = (tuttePratiche ?? []).filter((x) => !CHIUSE.includes(x.stato));
   const voci = vociTutte ?? [];
