@@ -283,6 +283,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"conversazioni_wa": {
+                  Row: {
+                    "client_id": string | null,"da_gestire": number,"nome_profilo": string | null,"office_id": string,"telefono": string,"ultima_direzione": Database["public"]['Enums']["direzione_msg"] | null,"ultimo_at": string | null,"ultimo_testo": string | null,"ultimo_tipo": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_id"?: string | null,"da_gestire"?: number,"nome_profilo"?: string | null,"office_id": string,"telefono": string,"ultima_direzione"?: Database["public"]['Enums']["direzione_msg"] | null,"ultimo_at"?: string | null,"ultimo_testo"?: string | null,"ultimo_tipo"?: string | null
+                  }
+                  Update: {
+                    "client_id"?: string | null,"da_gestire"?: number,"nome_profilo"?: string | null,"office_id"?: string,"telefono"?: string,"ultima_direzione"?: Database["public"]['Enums']["direzione_msg"] | null,"ultimo_at"?: string | null,"ultimo_testo"?: string | null,"ultimo_tipo"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "conversazioni_wa_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversazioni_wa_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "scadenze_permessi"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversazioni_wa_office_id_fkey"
+      columns: ["office_id"]
+isOneToOne: false
+      referencedRelation: "offices"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"document_templates": {
                   Row: {
                     "attivo": boolean,"corpo": string,"created_at": string,"descrizione": string | null,"id": string,"nome": string,"office_id": string | null,"richiede_pratica": boolean,"updated_at": string
@@ -810,12 +842,30 @@ isOneToOne: false
           Views: {
             "conversazioni_whatsapp": {
                   Row: {
-                    "client_id": string | null,"da_gestire": number | null,"nome_profilo": string | null,"office_id": string,"telefono": string,"ultima_direzione": Database["public"]['Enums']["direzione_msg"],"ultimo_at": string,"ultimo_testo": string | null,"ultimo_tipo": string
+                    "client_id": string | null,"da_gestire": number,"nome_profilo": string | null,"office_id": string,"telefono": string,"ultima_direzione": Database["public"]['Enums']["direzione_msg"] | null,"ultimo_at": string | null,"ultimo_testo": string | null,"ultimo_tipo": string | null
                   }
                   ComputedFields: never
-                  Relationships: [
+                  Insert: {
+                           "client_id"?: string | null,"da_gestire"?: number | null,"nome_profilo"?: string | null,"office_id"?: string | null,"telefono"?: string | null,"ultima_direzione"?: Database["public"]['Enums']["direzione_msg"] | null,"ultimo_at"?: string | null,"ultimo_testo"?: string | null,"ultimo_tipo"?: string | null
+                         }
+                        Update: {
+                           "client_id"?: string | null,"da_gestire"?: number | null,"nome_profilo"?: string | null,"office_id"?: string | null,"telefono"?: string | null,"ultima_direzione"?: Database["public"]['Enums']["direzione_msg"] | null,"ultimo_at"?: string | null,"ultimo_testo"?: string | null,"ultimo_tipo"?: string | null
+                         }
+                        Relationships: [
                     {
-      foreignKeyName: "whatsapp_messages_office_id_fkey"
+      foreignKeyName: "conversazioni_wa_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "clients"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversazioni_wa_client_id_fkey"
+      columns: ["client_id"]
+isOneToOne: false
+      referencedRelation: "scadenze_permessi"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "conversazioni_wa_office_id_fkey"
       columns: ["office_id"]
 isOneToOne: false
       referencedRelation: "offices"
@@ -845,7 +895,10 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "aggiungi_etichette":
+            "aggiorna_conversazione_wa":
+{ Args: { "o": string,"t": string }; Returns: undefined
+                           },
+"aggiungi_etichette":
 { Args: { "dati": Json }; Returns: number
                            },
 "can_access_office":
@@ -934,6 +987,9 @@ isOneToOne: false
 "id_pratiche_cestino":
 { Args: Record<PropertyKey, never>; Returns: (string)[]
                            },
+"ids_per_parola":
+{ Args: { "nel_diario": boolean,"w": string }; Returns: string[]
+                           },
 "is_admin_rete":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -963,6 +1019,9 @@ isOneToOne: false
                            },
 "sposta_nota_pratica":
 { Args: { "nota": string,"pratica": string }; Returns: undefined
+                           },
+"testo_etichette":
+{ Args: { "tags": (string)[] }; Returns: string
                            },
 "uffici_accessibili":
 { Args: Record<PropertyKey, never>; Returns: (string)[]

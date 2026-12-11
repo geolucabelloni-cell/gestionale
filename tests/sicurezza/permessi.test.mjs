@@ -383,3 +383,47 @@ describe("13. registro degli accessi", () => {
       assert.ok(bloccato(await c().from("tentativi_accesso").delete().eq("email", "qualcuno@test.local").select()));
     });
 });
+
+describe("14. ricerca veloce e conversazioni WhatsApp", () => {
+  before(async () => {
+    await admin.from("clients").update({ tags: ["9876ss"], note_generali: "Altri telefoni (da TeamSystem): +393409990000" }).eq("id", d.cli);
+    await admin.from("whatsapp_messages").insert({ office_id: d.milano, client_id: d.cli, telefono: "393331112222", direzione: "in", testo: "Domanda", wa_message_id: "conv-1", da_gestire: true });
+  });
+  test("l'altra sede non trova il cliente per etichetta, note o telefono", async () => {
+    for (const parola of ["9876ss", "3409990000", "benali", "riservata"]) {
+      const r = await d.tor.c.rpc("cerca_clienti", { termini: [parola], nel_diario: true });
+      assert.ok(bloccato(r), parola);
+    }
+  });
+  test("la funzione interna di ricerca non restituisce clienti dell'altra sede", async () => {
+    const r = await d.tor.c.rpc("ids_per_parola", { w: "9876ss", nel_diario: true });
+    assert.ok(bloccato(r));
+  });
+  test("chi non ha fatto l'accesso non usa la funzione interna di ricerca", async () => assert.ok(conErrore(await nuovo().rpc("ids_per_parola", { w: "benali", nel_diario: true }))));
+  test("la propria sede trova il cliente per etichetta (consentito)", async () => {
+    const r = await d.op2.c.rpc("cerca_clienti", { termini: ["9876ss"], nel_diario: false });
+    assert.ok(!bloccato(r) && r.data.some((c) => c.id === d.cli));
+  });
+  test("l'altra sede non vede le conversazioni WhatsApp", async () => {
+    assert.ok(bloccato(await d.tor.c.from("conversazioni_whatsapp").select("*").eq("office_id", d.milano)));
+    assert.ok(bloccato(await d.tor.c.from("conversazioni_wa").select("*").eq("office_id", d.milano)));
+  });
+  test("nessuno modifica a mano l'elenco delle conversazioni", async () => {
+    assert.ok(conErrore(await d.op2.c.from("conversazioni_wa").update({ da_gestire: 0 }).eq("office_id", d.milano)));
+    assert.ok(conErrore(await d.op2.c.rpc("aggiorna_conversazione_wa", { o: d.milano, t: "393331112222" })));
+  });
+  test("la conversazione si aggiorna da sola con i messaggi", async () => {
+    const leggi = async () => (await admin.from("conversazioni_wa").select("da_gestire, ultimo_testo").eq("office_id", d.milano).eq("telefono", "393331112222").single()).data;
+    assert.equal((await leggi()).ultimo_testo, "Domanda");
+    assert.ok((await leggi()).da_gestire >= 1);
+    await admin.from("whatsapp_messages").update({ da_gestire: false }).eq("office_id", d.milano).eq("telefono", "393331112222");
+    assert.equal((await leggi()).da_gestire, 0);
+  });
+});
+
+describe("15. ricerca dal server", () => {
+  test("il server (smistamento PEC e WhatsApp) trova i clienti di ogni sede", async () => {
+    const r = await admin.rpc("cerca_clienti", { termini: ["benali"], nel_diario: false });
+    assert.ok(!bloccato(r) && r.data.some((c) => c.id === d.cli));
+  });
+});
