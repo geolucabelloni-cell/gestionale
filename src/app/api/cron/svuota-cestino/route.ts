@@ -17,6 +17,8 @@ export async function GET(req: NextRequest) {
   try {
     const admin = createAdminClient();
     const cestino = await svuotaCestino(admin);
+    // registro dei tentativi di accesso: si tengono 6 mesi
+    await admin.from("tentativi_accesso").delete().lt("creato_at", new Date(Date.now() - 180 * 86_400_000).toISOString());
     const { data: sedi } = await admin.from("offices").select("id").not("pec_indirizzo", "is", null);
     const pec: Record<string, unknown> = {};
     for (const s of sedi ?? []) pec[s.id] = await controllaPec(admin, s.id, { forza: true });

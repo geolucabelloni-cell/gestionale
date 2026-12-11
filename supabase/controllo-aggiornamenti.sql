@@ -23,7 +23,8 @@ with c(n, nome, fatto) as (values
   (17, 'aggiornamento-17-correzione-sedi.sql',          exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'offices' and policyname = 'offices_select' and qual like '%is_admin_rete%')),
   (18, 'aggiornamento-18-pec.sql',                      to_regclass('public.pec_solleciti') is not null),
   (19, 'aggiornamento-19-ricerca.sql',                  pg_get_functiondef('public.cerca_clienti(text[], boolean)'::regprocedure) like '%note_generali%'),
-  (20, 'aggiornamento-20-doppio-controllo.sql',         to_regprocedure('public.mfa_ok()') is not null)
+  (20, 'aggiornamento-20-doppio-controllo.sql',         to_regprocedure('public.mfa_ok()') is not null),
+  (21, 'aggiornamento-21-tentativi-accesso.sql',        to_regclass('public.tentativi_accesso') is not null)
 )
 select n as numero, nome as file, case when fatto then 'fatto' else '>>> DA FARE <<<' end as stato
 from c order by n;

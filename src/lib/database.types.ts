@@ -747,6 +747,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"tentativi_accesso": {
+                  Row: {
+                    "creato_at": string,"dispositivo": string | null,"email": string,"id": number,"ip": string | null,"riuscito": boolean,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "creato_at"?: string,"dispositivo"?: string | null,"email": string,"id"?: never,"ip"?: string | null,"riuscito": boolean,"user_id"?: string | null
+                  }
+                  Update: {
+                    "creato_at"?: string,"dispositivo"?: string | null,"email"?: string,"id"?: never,"ip"?: string | null,"riuscito"?: boolean,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"whatsapp_messages": {
                   Row: {
                     "ai_bozza": string | null,"ai_categoria": string | null,"ai_gestito": boolean,"ai_motivo": string | null,"client_id": string | null,"created_at": string,"da_gestire": boolean,"direzione": Database["public"]['Enums']["direzione_msg"],"document_id": string | null,"id": string,"inviato_da": string | null,"media_mime": string | null,"media_path": string | null,"nome_profilo": string | null,"office_id": string,"stato_invio": string | null,"telefono": string,"testo": string | null,"tipo": string,"wa_message_id": string | null

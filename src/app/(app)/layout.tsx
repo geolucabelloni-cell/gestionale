@@ -1,6 +1,7 @@
 import { richiediProfilo, ETICHETTE_RUOLO } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Sidebar } from "@/components/sidebar";
+import { UscitaInattivita } from "@/components/uscita-inattivita";
 import { oggiRoma } from "@/lib/tempo";
 import { importazioneAttiva } from "@/lib/impostazioni";
 import { istanteFa } from "@/lib/format";
@@ -60,6 +61,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         mostraImportazione={importazione}
       />
       <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+      <UscitaInattivita />
     </div>
   );
 }

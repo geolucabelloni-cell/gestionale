@@ -371,3 +371,15 @@ describe("12. doppio controllo all'accesso", () => {
     assert.ok(!bloccato(await d.op2.c.from("clients").select("id").eq("id", d.cli)));
   });
 });
+
+describe("13. registro degli accessi", () => {
+  before(async () => {
+    await admin.from("tentativi_accesso").insert({ email: "qualcuno@test.local", riuscito: false, ip: "10.0.0.1" });
+  });
+  for (const [chi, c] of [["sede centrale", () => d.adm], ["titolare", () => d.tor.c], ["anonimo", () => nuovo()]])
+    test(`${chi}: non legge né scrive i tentativi di accesso (solo il server)`, async () => {
+      assert.ok(bloccato(await c().from("tentativi_accesso").select("*")));
+      assert.ok(conErrore(await c().from("tentativi_accesso").insert({ email: "x@x.it", riuscito: true })));
+      assert.ok(bloccato(await c().from("tentativi_accesso").delete().eq("email", "qualcuno@test.local").select()));
+    });
+});
