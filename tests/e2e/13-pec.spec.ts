@@ -340,7 +340,8 @@ test("scrivi PEC partendo da una già inviata per un altro cliente: dati adattat
   await accedi(page);
   await page.goto(`/clienti/${nuovo!.id}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
   await page.getByRole("button", { name: "Scrivi PEC" }).click();
-  await page.getByLabel("Parti da una PEC già inviata (facoltativo)").fill("audizione");
+  await page.getByRole("tab", { name: "PEC inviate dal gestionale" }).click();
+  await page.getByLabel("Cerca tra le PEC inviate").fill("audizione");
   await page
     .getByRole("list", { name: "PEC inviate" })
     .getByRole("button", { name: /SOLLECITO ESITO AUDIZIONE -- SOLIMANO Mahmoud/ })
@@ -363,4 +364,63 @@ test("scrivi PEC partendo da una già inviata per un altro cliente: dati adattat
     async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Consegna - %").maybeSingle()).data,
     "ricevuta di consegna della nuova PEC",
   );
+});
+
+test("scrivi PEC partendo da una PEC salvata nella pratica (.eml) o da un PDF caricato", async ({ page }) => {
+  const { costruisciInviata } = await import("../supporto/pec.mjs");
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const sede = await sedeDiProva();
+  const cliente = await creaCliente({ nome: "Ines", cognome: "Modellata" });
+  const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Cittadinanza" }).select("id").single();
+  // PEC inviata in passato, salvata tra i documenti (come quelle importate da TeamSystem)
+  const eml = await costruisciInviata({
+    da: CASELLA,
+    a: "cittadinanza.pref@pec.interno.it",
+    oggetto: "ISTANZA SOLLECITO CITTADINANZA -- MODELLATA Ines",
+    testo: "Spett.le Prefettura,\nsi sollecita la definizione.\nDistinti saluti",
+  });
+  const percorso = `${sede}/${cliente}/istanza.eml`;
+  await db.storage.from("documenti").upload(percorso, new Uint8Array(eml), { contentType: "message/rfc822" });
+  await db
+    .from("documents")
+    .insert({
+      client_id: cliente,
+      office_id: sede,
+      case_id: pratica!.id,
+      nome: "PEC inviata - ISTANZA SOLLECITO CITTADINANZA.eml",
+      storage_path: percorso,
+      mime_type: "message/rfc822",
+    });
+
+  await accedi(page);
+  await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await page.getByRole("button", { name: "Scrivi PEC" }).click();
+  await page
+    .getByRole("list", { name: "PEC salvate" })
+    .getByRole("button", { name: /ISTANZA SOLLECITO CITTADINANZA/ })
+    .click();
+  await expect(page.getByText("Copiata dalla PEC dello stesso cliente.")).toBeVisible();
+  await expect(page.locator("input[name=destinatario]")).toHaveValue("cittadinanza.pref@pec.interno.it");
+  await expect(page.locator("input[name=oggetto]")).toHaveValue("ISTANZA SOLLECITO CITTADINANZA -- MODELLATA Ines");
+  await expect(page.locator("textarea[name=testo]")).toHaveValue(/si sollecita la definizione/);
+
+  // stampa di una PEC in PDF dal computer
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const p = doc.addPage([595, 842]);
+  [
+    "Da: studio@pec.test",
+    "Inviato: lunedi 7 settembre 2026 10:15",
+    "A: questura.ufficioimmigrazione@pec.interno.it",
+    "Oggetto: RICHIESTA APPUNTAMENTO RINNOVO PERMESSO",
+    "Allegati: passaporto.pdf",
+    "Spett.le Questura,",
+    "si chiede un appuntamento per il rinnovo del permesso di soggiorno.",
+  ].forEach((riga, i) => p.drawText(riga, { x: 40, y: 800 - i * 16, size: 11, font }));
+  await page.getByRole("tab", { name: "Carica un PDF" }).click();
+  await page.getByLabel("PDF della PEC").setInputFiles({ name: "stampa-pec.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
+  await expect(page.getByText(/Copiata dal file: controlla nomi e dati del cliente/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator("input[name=destinatario]")).toHaveValue("questura.ufficioimmigrazione@pec.interno.it");
+  await expect(page.locator("input[name=oggetto]")).toHaveValue("RICHIESTA APPUNTAMENTO RINNOVO PERMESSO");
+  await expect(page.locator("textarea[name=testo]")).toHaveValue(/si chiede un appuntamento per il rinnovo/);
 });

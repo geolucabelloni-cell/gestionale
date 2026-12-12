@@ -467,3 +467,22 @@ ${input.candidati.length ? input.candidati.map((c) => `- client_id "${c.client_i
     scadenza: r.scadenza && /^\d{4}-\d{2}-\d{2}$/.test(r.scadenza) ? r.scadenza : null,
   };
 }
+
+// ---------------------------------------------------------------------
+// PEC in PDF scansionato (senza testo): destinatario, oggetto e testo per usarla come base
+// ---------------------------------------------------------------------
+export const SchemaPecDaFile = z.object({
+  destinatario: z.string().nullable().describe("Indirizzo PEC del destinatario (campo «A:»), null se non presente"),
+  oggetto: z.string().describe("Oggetto della PEC, esattamente come scritto"),
+  testo: z.string().describe("Testo della PEC esattamente come scritto (senza intestazione Da/A/Oggetto/Allegati), con gli a capo"),
+});
+
+export async function leggiPecDaFile(base64: string, mime: string): Promise<z.infer<typeof SchemaPecDaFile>> {
+  return strutturato({
+    schema: SchemaPecDaFile,
+    system:
+      "Trascrivi la PEC (posta elettronica certificata) del documento: destinatario, oggetto e testo, esattamente come scritti, senza correggere né riassumere. Usa null se il destinatario non è leggibile.",
+    content: [bloccoFile(base64, mime), { type: "text", text: "Trascrivi questa PEC." }],
+    effort: "low",
+  });
+}

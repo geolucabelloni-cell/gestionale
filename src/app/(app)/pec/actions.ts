@@ -8,7 +8,12 @@ import { cifra } from "@/lib/cifratura";
 import { oggiRoma, aggiungiGiorni } from "@/lib/tempo";
 import { apriCasellaSede, assegna, controllaPec, riprovaSmistamento } from "@/lib/pec/elabora";
 import { inviaAutomatici, inviaPecPratica, inviaSollecito } from "@/lib/pec/solleciti";
-import { adattaPec } from "@/lib/pec/modello";
+import { adattaPec, type DatiCliente } from "@/lib/pec/modello";
+import { leggiPecDaTesto } from "@/lib/pec/da-testo";
+import { leggiMessaggio } from "@/lib/pec/busta";
+import { aiDisponibile, leggiPecDaFile } from "@/lib/ai/claude";
+import { isDocumentoPec } from "@/lib/cartelle-pec";
+import { BUCKET } from "@/lib/documenti";
 
 type Esito = { errore?: string; ok?: string } | null;
 const t = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -345,4 +350,97 @@ export async function inviaNuovaPec(_: Esito, f: FormData): Promise<Esito> {
   aggiorna();
   revalidatePath(`/clienti/${clientId}`);
   return r.ok ? { ok: r.ok } : { errore: r.errore };
+}
+
+type Modello = { errore?: string; destinatario?: string; oggetto?: string; testo?: string; avviso?: string };
+
+/** Testo di un PDF: prima il testo vero (PDF «digitali»), se manca (scansione) l'AI. */
+async function pecDaPdf(dati: Uint8Array): Promise<{ destinatario: string | null; oggetto: string; testo: string } | { errore: string }> {
+  const { extractText, getDocumentProxy } = await import("unpdf");
+  try {
+    const { text } = await extractText(await getDocumentProxy(new Uint8Array(dati)), { mergePages: true });
+    const letto = leggiPecDaTesto(String(text));
+    if (letto.testo.length >= 40 || letto.oggetto) return letto;
+  } catch {
+    /* PDF danneggiato o protetto: si prova con l'AI */
+  }
+  if (!aiDisponibile()) return { errore: "Il PDF non contiene testo (è una scansione) e l'AI non è attiva" };
+  try {
+    return await leggiPecDaFile(Buffer.from(dati).toString("base64"), "application/pdf");
+  } catch {
+    return { errore: "Non sono riuscito a leggere il PDF" };
+  }
+}
+
+/** Adatta oggetto e testo al cliente della pratica (se il modello era di un altro cliente) e prepara l'avviso. */
+function adatta(m: { destinatario: string | null; oggetto: string; testo: string }, da: DatiCliente | null, a: DatiCliente, extra = ""): Modello {
+  const stesso = !!da && da.nome === a.nome && da.cognome === a.cognome;
+  const o = adattaPec(m.oggetto, stesso ? null : da, a);
+  const t = adattaPec(m.testo, stesso ? null : da, a);
+  const controlla = [...new Set([...o.daControllare, ...t.daControllare])];
+  const avviso =
+    (stesso ? "Copiata dalla PEC dello stesso cliente." : da ? `Copiata e adattata a questo cliente (${o.sostituzioni + t.sostituzioni} sostituzioni).` : "Copiata dal file: controlla nomi e dati del cliente.") +
+    extra +
+    (controlla.length ? ` Controlla: ${controlla.join(", ")}.` : "");
+  return { destinatario: m.destinatario ?? "", oggetto: o.testo, testo: t.testo, avviso };
+}
+
+/** Documenti del cliente che sono PEC (cartelle PEC, file .eml, ricevute, stampe): da usare come base. */
+export async function documentiPecCliente(clientId: string) {
+  await richiediProfilo();
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("documents")
+    .select("id, nome, mime_type, created_at, folders(nome)")
+    .eq("client_id", clientId)
+    .order("created_at", { ascending: false })
+    .limit(500);
+  return (data ?? [])
+    .filter((d) => /\.(eml|pdf)$/i.test(d.nome) || d.mime_type === "message/rfc822" || d.mime_type === "application/pdf")
+    .filter((d) => isDocumentoPec(d.nome) || /pec/i.test((d.folders as { nome: string } | null)?.nome ?? "") || /\.eml$/i.test(d.nome))
+    .slice(0, 100)
+    .map((d) => ({ id: d.id, nome: d.nome, data: d.created_at }));
+}
+
+/** Modello da un documento salvato (PEC .eml o PDF) di questo o di un altro cliente. */
+export async function modelloDaDocumento(documentId: string, clientId: string): Promise<Modello> {
+  await richiediProfilo();
+  const supabase = await createClient();
+  const [{ data: doc }, { data: nuovo }] = await Promise.all([
+    supabase.from("documents").select("nome, mime_type, storage_path, office_id, clients(nome, cognome, codice_fiscale, tags)").eq("id", documentId).maybeSingle(),
+    supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle(),
+  ]);
+  if (!doc || !nuovo) return { errore: "Documento o cliente non trovati" };
+  const { data: file } = await supabase.storage.from(BUCKET).download(doc.storage_path);
+  if (!file) return { errore: "File non disponibile nell'archivio" };
+  const dati = new Uint8Array(await file.arrayBuffer());
+  if (/\.eml$/i.test(doc.nome) || doc.mime_type === "message/rfc822") {
+    const m = await leggiMessaggio(Buffer.from(dati));
+    // PEC inviata dallo studio: si riscrive allo stesso destinatario; PEC ricevuta: si risponde a chi l'ha mandata
+    const { data: sede } = await createAdminClient().from("offices").select("pec_indirizzo").eq("id", doc.office_id).single();
+    const nostra = !!sede?.pec_indirizzo && m.mittente?.toLowerCase() === sede.pec_indirizzo.toLowerCase();
+    return adatta({ destinatario: nostra ? (m.destinatari[0] ?? null) : m.mittente, oggetto: m.oggetto, testo: m.testo }, doc.clients, nuovo, nostra ? "" : " È una PEC ricevuta: il destinatario è chi l'ha mandata.");
+  }
+  if (/\.pdf$/i.test(doc.nome) || doc.mime_type === "application/pdf") {
+    const m = await pecDaPdf(dati);
+    if ("errore" in m) return { errore: m.errore };
+    return adatta(m, doc.clients, nuovo);
+  }
+  return { errore: "Formato non supportato: usa una PEC (.eml) o un PDF" };
+}
+
+/** Modello da un PDF caricato dal computer (stampa di una PEC o un testo già pronto). */
+export async function modelloDaPdfCaricato(f: FormData): Promise<Modello> {
+  await richiediProfilo();
+  const file = f.get("pdf");
+  const clientId = String(f.get("client_id") ?? "");
+  if (!(file instanceof File) || !file.size) return { errore: "Scegli un PDF" };
+  if (file.size > 10 * 1024 * 1024) return { errore: "PDF troppo grande (massimo 10 MB)" };
+  if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) return { errore: "Il file deve essere un PDF" };
+  const supabase = await createClient();
+  const { data: nuovo } = await supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle();
+  if (!nuovo) return { errore: "Cliente non trovato" };
+  const m = await pecDaPdf(new Uint8Array(await file.arrayBuffer()));
+  if ("errore" in m) return { errore: m.errore };
+  return adatta(m, null, nuovo);
 }
