@@ -17,6 +17,7 @@ import { AzioniPratica, COLORI_STATO, NuovaPratica } from "@/components/cliente/
 import { AppuntamentiCliente } from "@/components/agenda/appuntamenti-cliente";
 import { ListaAttivita } from "@/components/attivita/lista-attivita";
 import { PecPratica } from "@/components/pec/pec-pratica";
+import { RegistraFirma } from "@/components/cliente/registra-firma";
 
 const SEZIONI = [
   { id: "diario", label: "Diario" },
@@ -165,6 +166,11 @@ export async function SchedaPraticheCliente({
             aiAttiva={aiDisponibile()}
             note={listaNote.filter((n) => n.case_id === caseId)}
           />
+        )}
+        {sez === "documenti" && caseId && (
+          <div className="mb-3 flex justify-end">
+            <RegistraFirma clientId={clientId} officeId={cliente.office_id} caseId={caseId} cliente={`${cliente.cognome} ${cliente.nome}`} />
+          </div>
         )}
         {sez === "documenti" && caseId && (
           <Archivio
