@@ -12,6 +12,19 @@
 
 body {
   @apply bg-slate-50 text-slate-800 antialiased;
+  /* parole lunghe (indirizzi PEC, link) vanno a capo invece di uscire dallo schermo del telefono */
+  overflow-wrap: break-word;
+}
+
+@layer base {
+  /* una griglia senza colonne dichiarate non si allarga oltre lo schermo per un testo lungo */
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .whitespace-pre-wrap,
+  .whitespace-pre-line {
+    overflow-wrap: anywhere;
+  }
 }
 
 @utility btn {

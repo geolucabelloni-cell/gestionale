@@ -61,9 +61,11 @@ export function ClienteForm({ cliente, sedi, aiAttiva }: { cliente?: Cliente; se
       {aiAttiva && (
         <div className="card flex flex-wrap items-center gap-3 border-violet-200 bg-violet-50/50 p-4">
           <Sparkles className="text-violet-600" size={20} />
-          <div className="flex-1 text-sm">
+          <div className="min-w-56 flex-1 text-sm">
             <div className="font-medium">Compila da documento</div>
-            <div className="text-slate-500">Carica la foto o il PDF di passaporto, permesso di soggiorno o carta d&apos;identità: l&apos;AI compila i campi vuoti.</div>
+            <div className="text-slate-500">
+              Carica la foto o il PDF di passaporto, permesso di soggiorno o carta d&apos;identità: l&apos;AI compila i campi vuoti.
+            </div>
           </div>
           <label className="btn-ai cursor-pointer">
             <Upload size={16} /> {estrazione ? "Lettura in corso…" : "Carica documento"}

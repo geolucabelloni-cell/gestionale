@@ -59,11 +59,25 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
     supabase.from("tasks").select("id", { count: "exact", head: true }).eq("client_id", id).eq("stato", "da_fare"),
     supabase.from("payments").select("importo, case_id").eq("client_id", id).eq("annullato", false),
     supabase.from("case_checklist").select("case_id, voce, fatto, ordine, cases!inner(client_id)").eq("cases.client_id", id).order("ordine"),
-    supabase.from("appointments").select("id, inizio, titolo, tipo").eq("client_id", id).gte("inizio", istanteFa(0)).neq("stato", "annullato").order("inizio").limit(3),
+    supabase
+      .from("appointments")
+      .select("id, inizio, titolo, tipo")
+      .eq("client_id", id)
+      .gte("inizio", istanteFa(0))
+      .neq("stato", "annullato")
+      .order("inizio")
+      .limit(3),
     supabase.from("tasks").select("id, titolo, scadenza").eq("client_id", id).eq("stato", "da_fare").order("scadenza", { nullsFirst: false }).limit(3),
   ]);
   if (!c) notFound();
-  registraConsultazione({ utente: profilo.id, officeId: c.office_id, azione: "apre_scheda_cliente", entita: "clients", entitaId: c.id, dettagli: { nome: `${c.cognome} ${c.nome}` } });
+  registraConsultazione({
+    utente: profilo.id,
+    officeId: c.office_id,
+    azione: "apre_scheda_cliente",
+    entita: "clients",
+    entitaId: c.id,
+    dettagli: { nome: `${c.cognome} ${c.nome}` },
+  });
   const CHIUSE = ["conclusa_positiva", "conclusa_negativa", "archiviata"];
   const praticheAperte = (tuttePratiche ?? []).filter((x) => !CHIUSE.includes(x.stato));
   const voci = vociTutte ?? [];
@@ -105,20 +119,26 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
               <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-2xl font-semibold">
                 {c.cognome} {c.nome}
                 {c.telefono && (
-                  <span className="inline-flex items-center gap-1 text-sm font-normal text-slate-600">
+                  // dal telefono basta toccarlo per chiamare
+                  <a
+                    href={`tel:+${c.telefono.replace(/^\+/, "")}`}
+                    className="inline-flex items-center gap-1 text-sm font-normal text-slate-600 hover:text-brand-600"
+                  >
                     <Phone size={14} /> {formattaTelefono(c.telefono)}
-                  </span>
+                  </a>
                 )}
                 {c.email && (
-                  <span className="inline-flex items-center gap-1 text-sm font-normal text-slate-600">
+                  <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1 text-sm font-normal break-all text-slate-600 hover:text-brand-600">
                     <Mail size={14} /> {c.email}
-                  </span>
+                  </a>
                 )}
-                {c.tags.filter((t) => t !== "importato").map((t) => (
-                  <span key={t} className="badge bg-slate-100 text-xs font-medium text-slate-600">
-                    {t}
-                  </span>
-                ))}
+                {c.tags
+                  .filter((t) => t !== "importato")
+                  .map((t) => (
+                    <span key={t} className="badge bg-slate-100 text-xs font-medium text-slate-600">
+                      {t}
+                    </span>
+                  ))}
               </h1>
             </div>
             <div className="flex items-start gap-1.5">
@@ -140,36 +160,39 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
 
           <div className="mt-2.5 flex flex-wrap gap-2 text-[13px]">
             {(c.permesso_scadenza || c.permesso_tipo) && (
-            <Pillola colore={c.permesso_scadenza ? coloreScadenza(gPermesso) : "neutro"} href={`/clienti/${c.id}?tab=anagrafica`}>
-              Permesso{c.permesso_tipo ? ` (${c.permesso_tipo})` : ""}:{" "}
-              {c.permesso_scadenza ? (
-                <>
-                  <b>{gPermesso !== null && gPermesso < 0 ? "scaduto" : "scade"} {data(c.permesso_scadenza)}</b>
-                  {gPermesso !== null && gPermesso >= 0 && gPermesso <= 180 && ` (tra ${gPermesso} gg)`}
-                </>
-              ) : (
-                "—"
-              )}
-            </Pillola>
+              <Pillola colore={c.permesso_scadenza ? coloreScadenza(gPermesso) : "neutro"} href={`/clienti/${c.id}?tab=anagrafica`}>
+                Permesso{c.permesso_tipo ? ` (${c.permesso_tipo})` : ""}:{" "}
+                {c.permesso_scadenza ? (
+                  <>
+                    <b>
+                      {gPermesso !== null && gPermesso < 0 ? "scaduto" : "scade"} {data(c.permesso_scadenza)}
+                    </b>
+                    {gPermesso !== null && gPermesso >= 0 && gPermesso <= 180 && ` (tra ${gPermesso} gg)`}
+                  </>
+                ) : (
+                  "—"
+                )}
+              </Pillola>
             )}
             {c.passaporto_scadenza && (
               <Pillola colore={coloreScadenza(gPassaporto)} href={`/clienti/${c.id}?tab=anagrafica`}>
-                Passaporto: <b>{gPassaporto !== null && gPassaporto < 0 ? "scaduto" : "valido fino al"} {data(c.passaporto_scadenza)}</b>
+                Passaporto:{" "}
+                <b>
+                  {gPassaporto !== null && gPassaporto < 0 ? "scaduto" : "valido fino al"} {data(c.passaporto_scadenza)}
+                </b>
               </Pillola>
             )}
             {/* sui monitor grandi pratiche e pagamenti sono nella colonna a destra */}
             <Pillola colore="neutro" href={`/clienti/${c.id}?tab=pratiche`} soloStretto>
-              {pratiche.length ? (
-                pratiche.map((x, n) => (
-                  <span key={x.id}>
-                    {n > 0 && " · "}
-                    <b>{x.tipo}</b> ({STATI_PRATICA[x.stato]}
-                    {x.voci.length > 0 && `, documenti ${x.voci.filter((v) => v.fatto).length}/${x.voci.length}`})
-                  </span>
-                ))
-              ) : (
-                "Nessuna pratica in corso"
-              )}
+              {pratiche.length
+                ? pratiche.map((x, n) => (
+                    <span key={x.id}>
+                      {n > 0 && " · "}
+                      <b>{x.tipo}</b> ({STATI_PRATICA[x.stato]}
+                      {x.voci.length > 0 && `, documenti ${x.voci.filter((v) => v.fatto).length}/${x.voci.length}`})
+                    </span>
+                  ))
+                : "Nessuna pratica in corso"}
             </Pillola>
             <Pillola colore={daIncassare > 0 ? "rosso" : "neutro"} href={`/clienti/${c.id}?tab=pratiche`} soloStretto>
               {daIncassare > 0 ? (
@@ -187,8 +210,8 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
         </div>
 
         {/* Schede + strumenti AI */}
-        <div className="mb-3 flex items-end justify-between gap-2 border-b border-slate-200">
-          <div className="flex min-w-0 gap-1 overflow-x-auto overflow-y-hidden">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-2 border-b border-slate-200">
+          <div className="flex min-w-0 flex-wrap gap-x-1">
             {SCHEDE.map((s) => (
               <Link
                 key={s.id}
@@ -208,18 +231,20 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
         </div>
 
         <Suspense key={scheda} fallback={<CaricamentoScheda />}>
-        {scheda === "pratiche" && (
-          <SchedaPraticheCliente
-            cliente={{ id: c.id, nome: c.nome, cognome: c.cognome, office_id: c.office_id }}
-            puoAnnullare={profilo.ruolo !== "operatore"}
-            puoEliminare={profilo.ruolo !== "operatore"}
-            praticaRichiesta={typeof sp.pratica === "string" ? sp.pratica : undefined}
-            sezioneRichiesta={typeof sp.sez === "string" ? sp.sez : sezioneVecchia}
-          />
-        )}
-        {scheda === "documenti" && <SchedaDocumenti clientId={c.id} officeId={c.office_id} pratiche={(tuttePratiche ?? []).map((x) => ({ id: x.id, tipo: x.tipo }))} />}
-        {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
-        {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
+          {scheda === "pratiche" && (
+            <SchedaPraticheCliente
+              cliente={{ id: c.id, nome: c.nome, cognome: c.cognome, office_id: c.office_id }}
+              puoAnnullare={profilo.ruolo !== "operatore"}
+              puoEliminare={profilo.ruolo !== "operatore"}
+              praticaRichiesta={typeof sp.pratica === "string" ? sp.pratica : undefined}
+              sezioneRichiesta={typeof sp.sez === "string" ? sp.sez : sezioneVecchia}
+            />
+          )}
+          {scheda === "documenti" && (
+            <SchedaDocumenti clientId={c.id} officeId={c.office_id} pratiche={(tuttePratiche ?? []).map((x) => ({ id: x.id, tipo: x.tipo }))} />
+          )}
+          {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
+          {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
         </Suspense>
       </div>
 
@@ -261,7 +286,17 @@ const COLORI_PILLOLA = {
   neutro: "border-slate-200 bg-slate-50 text-slate-700",
 } as const;
 
-function Pillola({ colore, href, soloStretto, children }: { colore: keyof typeof COLORI_PILLOLA; href: string; soloStretto?: boolean; children: React.ReactNode }) {
+function Pillola({
+  colore,
+  href,
+  soloStretto,
+  children,
+}: {
+  colore: keyof typeof COLORI_PILLOLA;
+  href: string;
+  soloStretto?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <Link href={href} className={`rounded-lg border px-2.5 py-1 hover:brightness-95 ${COLORI_PILLOLA[colore]} ${soloStretto ? "min-[1600px]:hidden" : ""}`}>
       {children}
@@ -281,7 +316,17 @@ async function SchedaDocumenti({ clientId, officeId, pratiche }: { clientId: str
       .order("created_at", { ascending: false }),
     supabase.rpc("documenti_cestino", { cliente: clientId }),
   ]);
-  return <Archivio clientId={clientId} officeId={officeId} cartelle={cartelle ?? []} documenti={documenti ?? []} cestino={cestino ?? []} aiAttiva={aiDisponibile()} pratiche={pratiche} />;
+  return (
+    <Archivio
+      clientId={clientId}
+      officeId={officeId}
+      cartelle={cartelle ?? []}
+      documenti={documenti ?? []}
+      cestino={cestino ?? []}
+      aiAttiva={aiDisponibile()}
+      pratiche={pratiche}
+    />
+  );
 }
 
 async function SchedaWhatsapp({ clientId, telefono }: { clientId: string; telefono: string | null }) {

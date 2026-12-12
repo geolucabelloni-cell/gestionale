@@ -82,7 +82,6 @@ export function Diario({
 
   return (
     <div className="space-y-4">
-
       {note.length === 0 && <p className="py-6 text-center text-slate-500">Nessuna nota: scrivi la prima qui sotto.</p>}
 
       {note.length > 0 && (
@@ -91,7 +90,10 @@ export function Diario({
             // la data si ripete solo quando cambia giorno: si vedono a colpo d'occhio le visite
             const nuovoGiorno = i === 0 || note[i - 1].data_visita !== n.data_visita;
             return (
-              <div key={n.id} className={`group grid grid-cols-[7.5rem_1fr] gap-x-4 px-4 py-2.5 sm:grid-cols-[9rem_1fr] ${nuovoGiorno && i > 0 ? "border-t-2 border-t-slate-200" : ""}`}>
+              <div
+                key={n.id}
+                className={`group grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 px-3 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-x-4 sm:px-4 ${nuovoGiorno && i > 0 ? "border-t-2 border-t-slate-200" : ""}`}
+              >
                 <div className="text-xs leading-5 text-slate-500">
                   {nuovoGiorno && (
                     <div className="font-semibold text-slate-700" title={dataLunga(n.data_visita)}>
@@ -124,7 +126,11 @@ export function Diario({
                     <span className="flex-1" />
                     <span className="flex items-center gap-2 opacity-60 group-hover:opacity-100">
                       {aiAttiva && (
-                        <button className="inline-flex items-center gap-0.5 hover:text-violet-600" onClick={() => void analizza(n.id)} title="Estrai attività e appuntamenti con l'AI">
+                        <button
+                          className="inline-flex items-center gap-0.5 hover:text-violet-600"
+                          onClick={() => void analizza(n.id)}
+                          title="Estrai attività e appuntamenti con l'AI"
+                        >
                           <ListTodo size={13} /> Attività
                         </button>
                       )}
@@ -195,7 +201,16 @@ export function Diario({
             className="input field-sizing-content max-h-80 min-h-10 min-w-60 flex-1 resize-none"
             placeholder={nomePratica ? `Nuova nota su «${nomePratica}»…` : "Nuova nota: cosa è successo oggi, documenti consegnati, prossimi passi…"}
           />
-          <input id="data_visita" type="date" name="data_visita" defaultValue={oggi} max={oggi} aria-label="Data visita" title="Data visita" className="input w-auto" />
+          <input
+            id="data_visita"
+            type="date"
+            name="data_visita"
+            defaultValue={oggi}
+            max={oggi}
+            aria-label="Data visita"
+            title="Data visita"
+            className="input w-auto"
+          />
           <button className="btn-primary" disabled={salvataggio}>
             {salvataggio ? "Salvataggio…" : "Aggiungi"}
           </button>
@@ -215,7 +230,6 @@ export function Diario({
           }}
         />
       )}
-
     </div>
   );
 }

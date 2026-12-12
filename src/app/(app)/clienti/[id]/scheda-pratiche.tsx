@@ -127,7 +127,7 @@ export async function SchedaPraticheCliente({
     const docs = (documenti ?? []).filter((d) => d.case_id === caseId);
     return (
       <>
-        <nav className="mb-3 flex gap-1 overflow-x-auto overflow-y-hidden border-b border-slate-100">
+        <nav className="mb-3 flex flex-wrap gap-x-1 border-b border-slate-100">
           {SEZIONI.filter((s) => caseId || s.id === "diario" || s.id === "agenda" || s.id === "pec").map((s) => {
             const conta =
               s.id === "diario"
