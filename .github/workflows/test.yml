@@ -33,7 +33,15 @@ jobs:
       - name: Avvia Supabase locale
         # a volte il server di GitHub ha una porta occupata: si ferma tutto e si riprova (fino a 3 volte)
         run: |
+          porta=54322
           for tentativo in 1 2 3; do
+            # se la porta del database è occupata (o il tentativo prima è fallito) se ne usa un'altra
+            if [ "$tentativo" -gt 1 ] || ss -ltn | grep -q ":$porta "; then
+              nuova=$((55322 + tentativo))
+              echo "Porta $porta occupata: uso $nuova"
+              sed -i "s/^port = $porta$/port = $nuova/" supabase/config.toml
+              porta=$nuova
+            fi
             npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor,postgres-meta && exit 0
             echo "Avvio non riuscito (tentativo $tentativo): riprovo"
             npx supabase stop --no-backup || true
