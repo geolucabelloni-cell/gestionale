@@ -573,14 +573,14 @@ isOneToOne: false
                   ]
                 },"payments": {
                   Row: {
-                    "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
+                    "anno": number,"annullato": boolean,"annullato_at": string | null,"annullato_da": string | null,"annullato_motivo": string | null,"case_id": string | null,"client_id": string,"codice_esterno": string | null,"created_at": string,"data": string,"descrizione": string | null,"id": string,"importo": number,"incassato_da": string | null,"metodo": Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number | null,"office_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "anno": number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo": number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta": number,"office_id": string
+                    "anno": number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id": string,"codice_esterno"?: string | null,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo": number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta"?: number | null,"office_id": string
                   }
                   Update: {
-                    "anno"?: number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo"?: number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta"?: number,"office_id"?: string
+                    "anno"?: number,"annullato"?: boolean,"annullato_at"?: string | null,"annullato_da"?: string | null,"annullato_motivo"?: string | null,"case_id"?: string | null,"client_id"?: string,"codice_esterno"?: string | null,"created_at"?: string,"data"?: string,"descrizione"?: string | null,"id"?: string,"importo"?: number,"incassato_da"?: string | null,"metodo"?: Database["public"]['Enums']["metodo_pagamento"],"numero_ricevuta"?: number | null,"office_id"?: string
                   }
                   Relationships: [
                     {

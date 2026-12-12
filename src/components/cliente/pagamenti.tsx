@@ -15,7 +15,7 @@ export type Incasso = {
   metodo: string;
   descrizione: string | null;
   case_id: string | null;
-  numero_ricevuta: number;
+  numero_ricevuta: number | null;
   anno: number;
   annullato: boolean;
   annullato_motivo: string | null;
@@ -266,9 +266,15 @@ function RigaIncasso({ i, puoAnnullare, clientId }: { i: Incasso; puoAnnullare: 
         {i.operatore && <div className="text-xs text-slate-400">{i.operatore}</div>}
       </td>
       <td className="px-4 py-2 whitespace-nowrap">
-        <a className="inline-flex items-center gap-1 text-brand-700 hover:underline" href={`/api/ricevute/${i.id}`} target="_blank">
-          <FileText size={14} /> n. {i.numero_ricevuta}/{i.anno}
-        </a>
+        {i.numero_ricevuta === null ? (
+          <span className="text-xs text-slate-400" title="Pagamento storico importato da TeamSystem: nessuna ricevuta del gestionale">
+            storico
+          </span>
+        ) : (
+          <a className="inline-flex items-center gap-1 text-brand-700 hover:underline" href={`/api/ricevute/${i.id}`} target="_blank">
+            <FileText size={14} /> n. {i.numero_ricevuta}/{i.anno}
+          </a>
+        )}
       </td>
       <td className="px-4 py-2 text-right">
         {puoAnnullare && !i.annullato && (

@@ -547,3 +547,74 @@ export async function tsCartellePec(officeId: string, richieste: { clientId: str
     return errore(e);
   }
 }
+
+const NOMI_SEZIONE: Record<string, string> = { ricorso: "Ricorso", penale: "Penale" };
+const NOMI_TIPO: Record<string, string> = { acconto: "Acconto", saldo: "Saldo", pagato: "Pagamento" };
+
+/**
+ * Pagamenti scritti nelle note delle pratiche di TeamSystem (vedi lib/pagamenti-note.ts).
+ * - compenso della pratica = somma dei preventivi scritti in cima (il «Valore» di TeamSystem non conta); se il compenso
+ *   è stato cambiato a mano nel gestionale (diverso dal Valore importato), non si tocca;
+ * - pagamenti: nessun numero di ricevuta (sono storici); si possono rieseguire senza doppioni.
+ */
+export async function tsPagamentiNote(
+  officeId: string,
+  voci: {
+    codice: string;
+    compenso: number | null;
+    valoreTS: number | null;
+    pagamenti: { chiave: string; sezione: string; tipo: string; importo: number; data: string | null; metodo: string; riga: string }[];
+  }[],
+): Promise<{ errore?: string; pagamenti?: number; compensi?: number; nonTrovate?: string[]; compensiManuali?: string[] }> {
+  try {
+    const { supabase } = await autorizza(officeId);
+    const { data: pratiche, error } = await supabase
+      .from("cases")
+      .select("id, client_id, office_id, compenso, data_apertura, codice_esterno")
+      .eq("office_id", officeId)
+      .in("codice_esterno", voci.map((v) => "ts:" + v.codice));
+    if (error) return { errore: error.message };
+    const perCodice = new Map((pratiche ?? []).map((p) => [p.codice_esterno!.slice(3), p]));
+    const nonTrovate: string[] = [];
+    const compensiManuali: string[] = [];
+    let compensi = 0;
+    const righe: Database["public"]["Tables"]["payments"]["Insert"][] = [];
+    for (const v of voci) {
+      const p = perCodice.get(v.codice);
+      if (!p) {
+        nonTrovate.push(v.codice);
+        continue;
+      }
+      const attuale = p.compenso === null ? null : Number(p.compenso);
+      if (attuale === null || attuale === v.valoreTS || attuale === v.compenso) {
+        if (attuale !== v.compenso) {
+          const { error: e2 } = await supabase.from("cases").update({ compenso: v.compenso }).eq("id", p.id);
+          if (e2) return { errore: e2.message };
+          compensi++;
+        }
+      } else compensiManuali.push(v.codice);
+      for (const x of v.pagamenti)
+        righe.push({
+          office_id: p.office_id,
+          client_id: p.client_id,
+          case_id: p.id,
+          codice_esterno: ("ts-nota:" + x.chiave).slice(0, 250),
+          data: x.data ?? p.data_apertura,
+          importo: x.importo,
+          metodo: x.metodo as Database["public"]["Enums"]["metodo_pagamento"],
+          descrizione: `${NOMI_TIPO[x.tipo] ?? "Pagamento"}${NOMI_SEZIONE[x.sezione] ? ` – ${NOMI_SEZIONE[x.sezione]}` : ""} (dalle note di TeamSystem: «${x.riga.slice(0, 120)}»)`,
+          anno: 0,
+          numero_ricevuta: 0,
+        });
+    }
+    let inseriti = 0;
+    for (let i = 0; i < righe.length; i += 300) {
+      const { error: e3, count } = await supabase.from("payments").upsert(righe.slice(i, i + 300), { onConflict: "office_id,codice_esterno", ignoreDuplicates: true, count: "exact" });
+      if (e3) return { errore: e3.message, pagamenti: inseriti };
+      inseriti += count ?? 0;
+    }
+    return { pagamenti: inseriti, compensi, nonTrovate, compensiManuali };
+  } catch (e) {
+    return errore(e);
+  }
+}

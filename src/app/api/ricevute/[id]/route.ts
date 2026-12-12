@@ -17,6 +17,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/ricevute/[id]">
     .eq("id", id)
     .maybeSingle();
   if (!pg || !pg.clients || !pg.offices) return new NextResponse("Ricevuta non trovata", { status: 404 });
+  if (pg.numero_ricevuta === null) return new NextResponse("Pagamento storico importato da TeamSystem: non ha una ricevuta del gestionale", { status: 404 });
 
   let riepilogo = "";
   if (pg.case_id && pg.cases?.compenso) {

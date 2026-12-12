@@ -517,7 +517,6 @@ export function costruisciModello(
     const rif = [v(r, "Codice archivio") ? `archivio ${v(r, "Codice archivio")}` : null, v(r, "R.G.") && v(r, "R.G.") !== "0/0" ? `R.G. ${v(r, "R.G.")}` : null]
       .filter(Boolean)
       .join(" – ");
-    const compenso = numero(v(r, "Valore(€)"));
     const statoTS = (v(r, "Stato") ?? "").toLowerCase();
     const stato = STATI[statoTS] ?? "aperta";
     pratiche.set(codice, {
@@ -537,7 +536,8 @@ export function costruisciModello(
         ]
           .filter(Boolean)
           .join(" · ") || null,
-      compenso: compenso > 0 ? compenso : null,
+      // il «Valore» di TeamSystem non è il compenso: il compenso viene dal preventivo scritto in cima alle note (passo 5)
+      compenso: null,
     });
     dividiAnnotazioni(r["Annotazioni"], data ?? oggi).forEach((n, i) =>
       note.push({ codice: `p${codice}-${i}`, chiaveCliente, data: n.data ?? data ?? oggi, testo: `[${tipo}] ${n.testo}`, codicePratica: codice }),

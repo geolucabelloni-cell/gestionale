@@ -19,6 +19,7 @@ import {
 } from "@/lib/teamsystem";
 import { leggiFileTag, type RigaTag } from "@/lib/tag-teamsystem";
 import { isDocumentoPec, nomeCartellaData } from "@/lib/cartelle-pec";
+import { PagamentiDalleNote } from "./pagamenti-note";
 import {
   tsCartelle,
   tsCartellePec,
@@ -813,6 +814,7 @@ export function ImportaBackup({ sedi, aiAttiva }: { sedi: { id: string; nome: st
           aiAttiva={aiAttiva}
         />
       )}
+      {modello && csv && <PagamentiDalleNote sede={sede} righe={csv.Pratiche} modello={modello} pronto={!!mappe} />}
       {modello && <SezioneRiassunti clienti={mappe?.clienti ?? null} conNote={new Set(modello.note.map((n) => n.chiaveCliente))} aiAttiva={aiAttiva} />}
     </div>
   );

@@ -427,3 +427,15 @@ describe("15. ricerca dal server", () => {
     assert.ok(!bloccato(r) && r.data.some((c) => c.id === d.cli));
   });
 });
+
+describe("16. pagamenti storici senza ricevuta", () => {
+  test("un operatore non può registrare un incasso senza numero di ricevuta (fingendolo importato)", async () => {
+    const r = await d.op2.c.from("payments").insert({ client_id: d.cli, office_id: d.milano, importo: 50, anno: 0, numero_ricevuta: 0, codice_esterno: "ts-nota:finto" }).select("numero_ricevuta").single();
+    assert.ok(r.error || (r.data && r.data.numero_ricevuta !== null), "deve avere un numero di ricevuta");
+  });
+  test("la sede centrale (importazione) li registra senza ricevuta", async () => {
+    const r = await d.adm.from("payments").insert({ client_id: d.cli, office_id: d.milano, importo: 50, anno: 0, numero_ricevuta: 0, codice_esterno: "ts-nota:vero" }).select("numero_ricevuta").single();
+    assert.ok(!r.error, r.error?.message);
+    assert.equal(r.data.numero_ricevuta, null);
+  });
+});
