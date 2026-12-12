@@ -30,7 +30,9 @@ export async function caricaSede(officeId: string): Promise<Sede | null> {
   const db = createAdminClient();
   const { data } = await db
     .from("offices")
-    .select("id, nome, wa_provider, wa_phone_number_id, callbell_channel_uuid, ai_risposta_automatica, ai_istruzioni, office_secrets(wa_access_token, callbell_api_token)")
+    .select(
+      "id, nome, wa_provider, wa_phone_number_id, callbell_channel_uuid, ai_risposta_automatica, ai_istruzioni, office_secrets(wa_access_token, callbell_api_token)",
+    )
     .eq("id", officeId)
     .single();
   if (!data) return null;
@@ -153,12 +155,7 @@ export async function elaboraMessaggio(messageId: string, allegato: Allegato | n
   await rispondiConAi(sede, rec.id);
 }
 
-async function archiviaAllegato(
-  sede: Sede,
-  messageId: string,
-  clientId: string | null,
-  allegato: Allegato,
-) {
+async function archiviaAllegato(sede: Sede, messageId: string, clientId: string | null, allegato: Allegato) {
   const db = createAdminClient();
   const { filename, caption } = allegato;
   const { buffer, mime } = await allegato.scarica();
@@ -194,7 +191,7 @@ async function archiviaAllegato(
   if (!doc) return;
   await db.from("whatsapp_messages").update({ document_id: doc.id, media_mime: mime }).eq("id", messageId);
   try {
-    await analizzaDocumento(db, doc.id, { sposta: true, rinomina: true });
+    await analizzaDocumento(db, doc.id, { sposta: true, rinomina: true, smista: true, nota: caption });
   } catch (e) {
     console.error("[whatsapp] analisi AI documento fallita", e);
   }
@@ -214,16 +211,16 @@ async function rispondiConAi(sede: Sede, messageId: string) {
       .eq("telefono", rec.telefono)
       .eq("direzione", "out")
       .gt("created_at", rec.created_at);
-    await db
-      .from("whatsapp_messages")
-      .update({ da_gestire: !risposte, ai_motivo: motivo, ai_bozza: bozza, ai_categoria: categoria })
-      .eq("id", rec.id);
+    await db.from("whatsapp_messages").update({ da_gestire: !risposte, ai_motivo: motivo, ai_bozza: bozza, ai_categoria: categoria }).eq("id", rec.id);
   };
 
   if (!sede.ai_risposta_automatica) return daGestire("Risposta automatica disattivata per la sede");
   // conferme e ringraziamenti ("ok", "grazie", "merci", 👍): non serve rispondere, né in automatico né con un operatore
   if (rec.tipo === "text" && soloConferma(rec.testo)) {
-    await db.from("whatsapp_messages").update({ ai_categoria: "saluto_ringraziamento", ai_motivo: "Conferma del cliente: nessuna risposta necessaria" }).eq("id", rec.id);
+    await db
+      .from("whatsapp_messages")
+      .update({ ai_categoria: "saluto_ringraziamento", ai_motivo: "Conferma del cliente: nessuna risposta necessaria" })
+      .eq("id", rec.id);
     return;
   }
   if (!aiDisponibile()) return daGestire("AI non configurata");
@@ -241,9 +238,7 @@ async function rispondiConAi(sede: Sede, messageId: string) {
   const conversazione = (storico ?? []).reverse().map((s) => ({
     direzione: s.direzione,
     data: new Date(s.created_at).toLocaleString("it-IT", { timeZone: "Europe/Rome" }),
-    testo:
-      (s.testo ?? "") +
-      (s.tipo !== "text" ? ` [allegato: ${s.tipo}${s.documents ? ` – ${s.documents.ai_tipo_documento ?? s.documents.nome}` : ""}]` : ""),
+    testo: (s.testo ?? "") + (s.tipo !== "text" ? ` [allegato: ${s.tipo}${s.documents ? ` – ${s.documents.ai_tipo_documento ?? s.documents.nome}` : ""}]` : ""),
   }));
 
   let ris;
@@ -262,7 +257,10 @@ async function rispondiConAi(sede: Sede, messageId: string) {
 
   // l'AI ha capito che il messaggio non chiede nulla: nessun messaggio al cliente
   if (ris.categoria === "saluto_ringraziamento" && !ris.risposta.trim()) {
-    await db.from("whatsapp_messages").update({ ai_categoria: ris.categoria, ai_motivo: ris.motivo || "Nessuna risposta necessaria" }).eq("id", rec.id);
+    await db
+      .from("whatsapp_messages")
+      .update({ ai_categoria: ris.categoria, ai_motivo: ris.motivo || "Nessuna risposta necessaria" })
+      .eq("id", rec.id);
     return;
   }
 

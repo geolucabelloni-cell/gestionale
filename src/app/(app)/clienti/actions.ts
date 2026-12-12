@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -11,15 +12,7 @@ import { analizzaDocumento, BUCKET, percorsoStorage } from "@/lib/documenti";
 import { applicaChecklistPredefinita } from "@/lib/checklist";
 import { aggiornaConVersione } from "@/lib/concorrenza";
 import { ETICHETTE_CLIENTE, ETICHETTE_PRATICA } from "@/lib/etichette-campi";
-import {
-  AiNonConfigurata,
-  AiRifiuto,
-  domandaSuCliente,
-  estraiDatiDocumento,
-  mimeSupportatoDaAi,
-  riassuntoCliente,
-  type DatiDocumento,
-} from "@/lib/ai/claude";
+import { AiNonConfigurata, AiRifiuto, domandaSuCliente, estraiDatiDocumento, mimeSupportatoDaAi, riassuntoCliente, type DatiDocumento } from "@/lib/ai/claude";
 import type { Database, Json } from "@/lib/database.types";
 
 type Esito = { errore?: string; ok?: string; id?: string; conflitto?: boolean } | null;
@@ -131,7 +124,7 @@ export async function associaMessaggiWhatsapp(clientId: string) {
   const admin = createAdminClient();
   const { data: orfani } = await admin
     .from("whatsapp_messages")
-    .select("id, media_path, media_mime, created_at")
+    .select("id, media_path, media_mime, created_at, testo")
     .eq("office_id", cli.office_id)
     .eq("telefono", cli.telefono)
     .is("client_id", null);
@@ -141,13 +134,24 @@ export async function associaMessaggiWhatsapp(clientId: string) {
   for (const m of orfani) {
     let documentId: string | null = null;
     if (m.media_path) {
-      const nome = m.media_path.split("/").pop()!.replace(/^[0-9a-f-]{36}-/, "");
+      const nome = m.media_path
+        .split("/")
+        .pop()!
+        .replace(/^[0-9a-f-]{36}-/, "");
       const nuovo = percorsoStorage(cli.office_id, clientId, nome);
       const mv = await admin.storage.from(BUCKET).move(m.media_path, nuovo);
       if (!mv.error) {
         const { data: doc } = await admin
           .from("documents")
-          .insert({ client_id: clientId, office_id: cli.office_id, folder_id: cartellaWa?.id ?? null, nome, storage_path: nuovo, mime_type: m.media_mime, origine: "whatsapp" })
+          .insert({
+            client_id: clientId,
+            office_id: cli.office_id,
+            folder_id: cartellaWa?.id ?? null,
+            nome,
+            storage_path: nuovo,
+            mime_type: m.media_mime,
+            origine: "whatsapp",
+          })
           .select("id")
           .single();
         documentId = doc?.id ?? null;
@@ -157,6 +161,15 @@ export async function associaMessaggiWhatsapp(clientId: string) {
       .from("whatsapp_messages")
       .update({ client_id: clientId, ...(documentId ? { document_id: documentId, media_path: null } : {}) })
       .eq("id", m.id);
+    // ora che si sa di chi è, il documento va nella cartella e nella pratica giuste (dopo la risposta)
+    if (documentId) {
+      const id = documentId;
+      after(() =>
+        analizzaDocumento(createAdminClient(), id, { sposta: true, rinomina: true, smista: true, nota: m.testo }).catch((e) =>
+          console.error("[whatsapp] smistamento", e),
+        ),
+      );
+    }
   }
 }
 
@@ -181,15 +194,19 @@ export async function aggiungiNota(_: Esito, f: FormData): Promise<Esito> {
   const clientId = String(f.get("client_id"));
   const t = String(f.get("testo") ?? "").trim();
   if (!t) return { errore: "Scrivi il testo della nota" };
-  const { data: nuova, error } = await supabase.from("client_notes").insert({
-    client_id: clientId,
-    office_id: DA_TRIGGER,
-    numero: 0, // assegnato dal trigger (progressivo per cliente)
-    testo: t,
-    data_visita: testo(f, "data_visita") ?? oggiISO(),
-    rettifica_di: testo(f, "rettifica_di"),
-    case_id: testo(f, "case_id"),
-  }).select("id").single();
+  const { data: nuova, error } = await supabase
+    .from("client_notes")
+    .insert({
+      client_id: clientId,
+      office_id: DA_TRIGGER,
+      numero: 0, // assegnato dal trigger (progressivo per cliente)
+      testo: t,
+      data_visita: testo(f, "data_visita") ?? oggiISO(),
+      rettifica_di: testo(f, "rettifica_di"),
+      case_id: testo(f, "case_id"),
+    })
+    .select("id")
+    .single();
   if (error) return { errore: "Nota non salvata: " + error.message };
   revalidatePath(`/clienti/${clientId}`);
   return { ok: "Nota aggiunta", id: nuova.id };
@@ -251,7 +268,11 @@ export async function salvaPratica(_: Esito, f: FormData): Promise<Esito> {
     const r = await aggiornaConVersione({ db: supabase, tabella: "cases", id, dati, f, calcolaOriginale: datiPratica, etichette: ETICHETTE_PRATICA });
     if (r.errore) return { errore: r.errore, conflitto: r.conflitto };
   } else {
-    const { data: nuova, error } = await supabase.from("cases").insert({ ...dati, client_id: clientId, office_id: DA_TRIGGER }).select("id").single();
+    const { data: nuova, error } = await supabase
+      .from("cases")
+      .insert({ ...dati, client_id: clientId, office_id: DA_TRIGGER })
+      .select("id")
+      .single();
     if (error) return { errore: error.message };
     // checklist documenti predefinita per questo tipo di pratica
     await applicaChecklistPredefinita(supabase, nuova.id, tipo);
@@ -278,9 +299,7 @@ export async function creaCartella(clientId: string, parentId: string | null, no
   const supabase = await createClient();
   const n = nome.trim();
   if (!n) return { errore: "Nome cartella vuoto" };
-  const { error } = await supabase
-    .from("folders")
-    .insert({ client_id: clientId, parent_id: parentId, nome: n, office_id: DA_TRIGGER });
+  const { error } = await supabase.from("folders").insert({ client_id: clientId, parent_id: parentId, nome: n, office_id: DA_TRIGGER });
   if (error) return { errore: error.code === "23505" ? "Esiste già una cartella con questo nome" : error.message };
   revalidatePath(`/clienti/${clientId}`);
   return { ok: "Cartella creata" };
@@ -309,7 +328,10 @@ export async function eliminaCartella(id: string, clientId: string) {
       }
     }
   }
-  const { count } = await supabase.from("documents").select("id", { count: "exact", head: true }).in("folder_id", [...ids]);
+  const { count } = await supabase
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .in("folder_id", [...ids]);
   if (count) return { errore: "La cartella contiene documenti: spostali o eliminali prima" };
   const { error } = await supabase.from("folders").delete().eq("id", id);
   if (error) return { errore: error.message };
@@ -461,7 +483,9 @@ export async function caricaChecklistPredefinita(caseId: string, clientId: strin
   if (!pratica) return { errore: "Pratica non trovata" };
   const n = await applicaChecklistPredefinita(supabase, caseId, pratica.tipo);
   revalidatePath(`/clienti/${clientId}`);
-  return n ? { ok: `${n} documenti aggiunti` } : { errore: `Nessuna checklist predefinita per "${pratica.tipo}". Aggiungi le voci a mano o creala in Modelli.` };
+  return n
+    ? { ok: `${n} documenti aggiunti` }
+    : { errore: `Nessuna checklist predefinita per "${pratica.tipo}". Aggiungi le voci a mano o creala in Modelli.` };
 }
 
 export async function segnaVoceChecklist(id: string, fatto: boolean, clientId: string) {
@@ -475,7 +499,13 @@ export async function aggiungiVoceChecklist(caseId: string, voce: string, client
   await richiediProfilo();
   if (!voce.trim()) return;
   const supabase = await createClient();
-  const { data: ultima } = await supabase.from("case_checklist").select("ordine").eq("case_id", caseId).order("ordine", { ascending: false }).limit(1).maybeSingle();
+  const { data: ultima } = await supabase
+    .from("case_checklist")
+    .select("ordine")
+    .eq("case_id", caseId)
+    .order("ordine", { ascending: false })
+    .limit(1)
+    .maybeSingle();
   await supabase.from("case_checklist").insert({ case_id: caseId, office_id: DA_TRIGGER, voce: voce.trim(), ordine: (ultima?.ordine ?? 0) + 1 });
   revalidatePath(`/clienti/${clientId}`);
 }
@@ -491,6 +521,9 @@ export async function eliminaVoceChecklist(id: string, clientId: string) {
 export async function collegaDocumentoVoce(id: string, documentId: string | null, clientId: string) {
   await richiediProfilo();
   const supabase = await createClient();
-  await supabase.from("case_checklist").update(documentId ? { document_id: documentId, fatto: true } : { document_id: null }).eq("id", id);
+  await supabase
+    .from("case_checklist")
+    .update(documentId ? { document_id: documentId, fatto: true } : { document_id: null })
+    .eq("id", id);
   revalidatePath(`/clienti/${clientId}`);
 }

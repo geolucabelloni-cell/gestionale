@@ -277,17 +277,51 @@ export const SchemaClassificazione = z.object({
   tipo_documento: z.string().describe("Tipo di documento in italiano, es. 'Passaporto', 'Busta paga', 'Contratto di lavoro', 'Ricevuta postale kit'"),
   riepilogo: z.string().describe("1-2 frasi in italiano con le informazioni utili (intestatario, date, scadenze, importi)"),
   cartella_suggerita: z.string().describe("Nome ESATTO di una delle cartelle disponibili"),
+  sicuro: z
+    .boolean()
+    .describe(
+      "true se il documento è leggibile e la cartella è chiaramente quella giusta; false se illeggibile, ambiguo o non è un documento (es. selfie, screenshot di chat)",
+    ),
+  pratica: z
+    .number()
+    .int()
+    .nullable()
+    .describe("Numero della pratica a cui serve il documento (dall'elenco), null se è un documento personale non legato a una pratica o se non è chiaro"),
+  voce_checklist: z.string().nullable().describe("Testo ESATTO della voce dei documenti mancanti che questo documento soddisfa, null se nessuna"),
   scadenza: z.string().nullable().describe("Eventuale data di scadenza del documento, YYYY-MM-DD"),
   nome_file_suggerito: z.string().describe("Nome file descrittivo senza estensione, es. 'Passaporto Rossi Mario'"),
 });
 export type Classificazione = z.infer<typeof SchemaClassificazione>;
 
-export async function classificaDocumento(base64: string, mime: string, cartelle: string[], nomeCliente: string): Promise<Classificazione> {
+export type PraticaPerClassifica = { numero: number; descrizione: string; mancanti: string[] };
+
+export async function classificaDocumento(
+  base64: string,
+  mime: string,
+  cartelle: string[],
+  nomeCliente: string,
+  pratiche: PraticaPerClassifica[] = [],
+  nota?: string | null,
+): Promise<Classificazione> {
+  const elenco = pratiche.length
+    ? `\nPratiche aperte del cliente:\n${pratiche
+        .map((p) => `${p.numero}. ${p.descrizione}${p.mancanti.length ? `\n   documenti ancora mancanti: ${p.mancanti.map((m) => `«${m}»`).join(", ")}` : ""}`)
+        .join("\n")}`
+    : "\nPratiche aperte del cliente: nessuna (pratica = null).";
   return strutturato({
     schema: SchemaClassificazione,
-    system:
+    system: [
       "Sei l'archivista di uno studio di diritto dell'immigrazione. Classifica il documento e scegli la cartella più adatta tra quelle disponibili. Non inventare dati che non leggi.",
-    content: [bloccoFile(base64, mime), { type: "text", text: `Cliente: ${nomeCliente}\nCartelle disponibili:\n${cartelle.map((c) => `- ${c}`).join("\n")}` }],
+      "Se il cliente ha pratiche aperte, indica a quale serve il documento: se corrisponde a un documento mancante di una pratica scegli quella pratica e quella voce; i documenti di identità restano personali (pratica null) salvo che siano tra i mancanti di una pratica. Con una sola pratica aperta e un documento chiaramente utile a quella pratica, scegli quella.",
+      "Il documento può essere una foto fatta col telefono: se è storta o parziale ma leggibile va bene; se non si legge o non è un documento, sicuro = false.",
+    ].join("\n"),
+    content: [
+      bloccoFile(base64, mime),
+      {
+        type: "text",
+        text: `Cliente: ${nomeCliente}${nota ? `\nMessaggio del cliente insieme al file: ${nota}` : ""}\nCartelle disponibili:\n${cartelle.map((c) => `- ${c}`).join("\n")}${elenco}`,
+      },
+    ],
     effort: "low",
   });
 }

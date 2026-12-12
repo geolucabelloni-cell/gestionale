@@ -33,7 +33,14 @@ function rispostaAi(corpo) {
     const semplice = /orari|orario/i.test(ultimo);
     return JSON.stringify(
       semplice
-        ? { categoria: "informazioni_studio", rispondi_automaticamente: true, risposta: "Siamo aperti dal lunedì al venerdì 9-13 e 15-19.", messaggio_attesa: "", motivo: "Domanda sugli orari", lingua: "it" }
+        ? {
+            categoria: "informazioni_studio",
+            rispondi_automaticamente: true,
+            risposta: "Siamo aperti dal lunedì al venerdì 9-13 e 15-19.",
+            messaggio_attesa: "",
+            motivo: "Domanda sugli orari",
+            lingua: "it",
+          }
         : {
             categoria: "consulenza_legale",
             rispondi_automaticamente: false,
@@ -64,7 +71,12 @@ function rispostaAi(corpo) {
   if (sys.includes("ricevi SOLO il nome del file")) {
     // smistamento dai nomi: ogni riga è "codice<TAB>nome"
     const testo = typeof corpo.messages?.[0]?.content === "string" ? corpo.messages[0].content : "";
-    return JSON.stringify({ documenti: testo.split("\n").filter(Boolean).map((r) => ({ codice: r.split("\t")[0], cartella: "Famiglia" })) });
+    return JSON.stringify({
+      documenti: testo
+        .split("\n")
+        .filter(Boolean)
+        .map((r) => ({ codice: r.split("\t")[0], cartella: "Famiglia" })),
+    });
   }
   if (sys.includes("Abbini i nomi dei clienti")) {
     const testo = typeof corpo.messages?.[0]?.content === "string" ? corpo.messages[0].content : "";
@@ -76,10 +88,45 @@ function rispostaAi(corpo) {
     const cliente = testo.match(/client_id "([^"]+)"/)?.[1] ?? null;
     const pratica = testo.match(/pratica "([^"]+)"/)?.[1] ?? null;
     const ricevuta = /DIREZIONE: ricevuta/.test(testo);
-    return JSON.stringify({ client_id: cliente, case_id: pratica, certo: !!cliente, riassunto: "Riassunto di prova della PEC.", azione: ricevuta ? "Avvisare il cliente della comunicazione" : null, scadenza: null });
+    return JSON.stringify({
+      client_id: cliente,
+      case_id: pratica,
+      certo: !!cliente,
+      riassunto: "Riassunto di prova della PEC.",
+      azione: ricevuta ? "Avvisare il cliente della comunicazione" : null,
+      scadenza: null,
+    });
   }
-  if (sys.includes("archivista"))
-    return JSON.stringify({ tipo_documento: "Passaporto", riepilogo: "Passaporto intestato al cliente, scade nel 2030.", cartella_suggerita: "Documenti di identità", scadenza: "2030-05-01", nome_file_suggerito: "Passaporto cliente" });
+  if (sys.includes("archivista")) {
+    // testo inviato insieme al file: pratiche aperte e documenti mancanti
+    const c = corpo.messages?.[0]?.content;
+    const testo = Array.isArray(c)
+      ? c
+          .filter((b) => b.type === "text")
+          .map((b) => b.text)
+          .join("\n")
+      : String(c ?? "");
+    const dubbio = /selfie/i.test(testo);
+    let pratica = null,
+      voce = null;
+    for (const m of testo.matchAll(/^(\d+)\. .*\n\s+documenti ancora mancanti: (.*)$/gm)) {
+      const v = [...m[2].matchAll(/«([^»]+)»/g)].map((x) => x[1]).find((x) => /passaporto/i.test(x));
+      if (v) {
+        pratica = Number(m[1]);
+        voce = v;
+      }
+    }
+    return JSON.stringify({
+      tipo_documento: dubbio ? "Foto" : "Passaporto",
+      riepilogo: dubbio ? "Foto di una persona, non è un documento." : "Passaporto intestato al cliente, scade nel 2030.",
+      cartella_suggerita: "Documenti di identità",
+      sicuro: !dubbio,
+      pratica,
+      voce_checklist: voce,
+      scadenza: dubbio ? null : "2030-05-01",
+      nome_file_suggerito: "Passaporto cliente",
+    });
+  }
   if (sys.includes("Estrai i dati"))
     return JSON.stringify({
       tipo_documento: "Passaporto",
@@ -133,7 +180,10 @@ http
       const dal = u.searchParams.get("dal");
       const limite = Number(u.searchParams.get("limite") ?? 50);
       const elenco = pec[cartella].filter((m) => m.uid > da && (da > 0 || !dal || m.data >= new Date(dal))).slice(0, limite);
-      return json(res, elenco.map((m) => ({ uid: m.uid, raw: m.raw.toString("base64") })));
+      return json(
+        res,
+        elenco.map((m) => ({ uid: m.uid, raw: m.raw.toString("base64") })),
+      );
     }
     if (req.url === "/pec/invia" && req.method === "POST") {
       const messageId = nuovoId("pec.test");
@@ -153,7 +203,8 @@ http
       return res.end(PNG);
     }
     if (req.method === "POST" && /\/messages$/.test(req.url)) return json(res, { messages: [{ id: "wamid.OUT" + Date.now() + Math.random() }] });
-    if (req.method === "GET" && /^\/v\d+\.\d+\/[\w.-]+$/.test(req.url)) return json(res, { url: `http://127.0.0.1:${PORTA}/file-media`, mime_type: "image/png", file_size: PNG.length });
+    if (req.method === "GET" && /^\/v\d+\.\d+\/[\w.-]+$/.test(req.url))
+      return json(res, { url: `http://127.0.0.1:${PORTA}/file-media`, mime_type: "image/png", file_size: PNG.length });
     res.writeHead(404);
     res.end();
   })
