@@ -28,3 +28,12 @@ test("testo senza intestazione: tutto diventa testo", () => {
   const r = leggiPecDaTesto("Spett.le Questura,\nsi chiede...");
   assert.deepEqual(r, { mittente: null, destinatario: null, oggetto: "", testo: "Spett.le Questura,\nsi chiede..." });
 });
+
+test("PDF senza a capo: intestazioni e testo separati lo stesso", () => {
+  const r = leggiPecDaTesto(
+    "Da: studio@pec.test A: consolato@cert.esteri.it Oggetto: RICHIESTA APPUNTAMENTO URGENTE Spett.le Consolato, si chiede un appuntamento.",
+  );
+  assert.equal(r.destinatario, "consolato@cert.esteri.it");
+  assert.equal(r.oggetto, "RICHIESTA APPUNTAMENTO URGENTE");
+  assert.equal(r.testo, "Spett.le Consolato, si chiede un appuntamento.");
+});

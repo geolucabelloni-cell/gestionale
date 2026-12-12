@@ -143,11 +143,13 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
                   >
                     <div className="truncate font-medium">
                       {d.nome}
-                      {d.ricevuta && <span className="ml-2 badge bg-slate-100 text-slate-500">ricevuta</span>}
+                      {d.tipo === "inviata" && <span className="ml-2 badge bg-green-50 text-green-700">PEC inviata</span>}
+                      {d.tipo === "ricevuta" && <span className="ml-2 badge bg-slate-100 text-slate-500">ricevuta (invio non trovato)</span>}
                     </div>
                     <div className="text-xs text-slate-500">
                       {fmtData(d.data)}
                       {d.cartella && ` · ${d.cartella}`}
+                      {d.ricevute.length > 0 && ` · ricevute: ${d.ricevute.join(", ")}`}
                     </div>
                   </button>
                 </li>

@@ -13,6 +13,7 @@ import { leggiPecDaTesto } from "@/lib/pec/da-testo";
 import { leggiMessaggio } from "@/lib/pec/busta";
 import { aiDisponibile, leggiPecDaFile } from "@/lib/ai/claude";
 import { isDocumentoPec } from "@/lib/cartelle-pec";
+import { datiDaRicevuta, raggruppaPec, sembraRicevuta, stessoNome, tipoRicevuta } from "@/lib/pec/pdf-salvati";
 import { BUCKET } from "@/lib/documenti";
 
 type Esito = { errore?: string; ok?: string } | null;
@@ -178,16 +179,14 @@ export async function spostaCasellaPec(daSede: string, aSede: string): Promise<E
     .eq("office_id", daSede);
   // le PEC non ancora collegate a un cliente seguono la casella (ricevute comprese)
   const { count } = await admin.from("pec_messaggi").update({ office_id: aSede }, { count: "exact" }).eq("office_id", daSede).is("client_id", null);
-  await admin
-    .from("audit_log")
-    .insert({
-      azione: "sposta_casella_pec",
-      entita: "offices",
-      entita_id: aSede,
-      office_id: aSede,
-      user_id: p.id,
-      dettagli: { da: daSede, indirizzo: da.pec_indirizzo, pec: count },
-    });
+  await admin.from("audit_log").insert({
+    azione: "sposta_casella_pec",
+    entita: "offices",
+    entita_id: aSede,
+    office_id: aSede,
+    user_id: p.id,
+    dettagli: { da: daSede, indirizzo: da.pec_indirizzo, pec: count },
+  });
   const r = await riprovaSmistamento(admin, aSede);
   revalidatePath("/impostazioni");
   aggiorna();
@@ -383,12 +382,12 @@ export async function inviaNuovaPec(_: Esito, f: FormData): Promise<Esito> {
 type Modello = { errore?: string; destinatario?: string; oggetto?: string; testo?: string; avviso?: string };
 
 /** Testo di un PDF: prima il testo vero (PDF «digitali»), se manca (scansione) l'AI. */
-async function pecDaPdf(dati: Uint8Array): Promise<{ destinatario: string | null; oggetto: string; testo: string } | { errore: string }> {
+async function pecDaPdf(dati: Uint8Array): Promise<{ destinatario: string | null; oggetto: string; testo: string; grezzo?: string } | { errore: string }> {
   const { extractText, getDocumentProxy } = await import("unpdf");
   try {
     const { text } = await extractText(await getDocumentProxy(new Uint8Array(dati)), { mergePages: true });
     const letto = leggiPecDaTesto(String(text));
-    if (letto.testo.length >= 40 || letto.oggetto) return letto;
+    if (letto.testo.length >= 40 || letto.oggetto) return { ...letto, grezzo: String(text) };
   } catch {
     /* PDF danneggiato o protetto: si prova con l'AI */
   }
@@ -437,29 +436,31 @@ export async function documentiPecCliente(clientId: string) {
     for (let c = id ? perId.get(id) : undefined, n = 0; c && n < 10; c = c.parent_id ? perId.get(c.parent_id) : undefined, n++) parti.unshift(c.nome);
     return parti.join(" / ");
   };
-  const ricevuta = (nome: string) => /(^|[_\s.-])(accettazione|consegna|avvenuta|mancata)([_\s.-]|$)|^ricevuta/i.test(nome);
-  return (
-    (data ?? [])
-      .filter((d) => /\.(eml|pdf)$/i.test(d.nome) || d.mime_type === "message/rfc822" || d.mime_type === "application/pdf")
-      .map((d) => {
-        const cartella = percorso(d.folder_id);
-        const pec = /\.eml$/i.test(d.nome) || isDocumentoPec(d.nome) || /(^|\/\s*)pec\b/i.test(cartella);
-        return { id: d.id, nome: d.nome, data: d.created_at, cartella, pec, ricevuta: ricevuta(d.nome) };
-      })
-      // prima le PEC vere, poi gli altri PDF, in fondo le ricevute (accettazione/consegna)
-      .sort((x, y) => Number(y.pec && !y.ricevuta) - Number(x.pec && !x.ricevuta) || Number(x.ricevuta) - Number(y.ricevuta) || y.data.localeCompare(x.data))
-      .slice(0, 300)
-  );
+  const files = (data ?? [])
+    .filter((d) => /\.(eml|pdf)$/i.test(d.nome) || d.mime_type === "message/rfc822" || d.mime_type === "application/pdf")
+    .map((d) => ({ id: d.id, nome: d.nome, data: d.created_at, folder_id: d.folder_id, cartella: percorso(d.folder_id) }));
+  // le PEC salvate in PDF: l'invio ha lo stesso nome delle ricevute («ACCETTAZIONE_…», «CONSEGNA_…»)
+  const { invii, altri, ricevuteSole } = raggruppaPec(files);
+  const sembraPec = (f: (typeof files)[number]) => /\.eml$/i.test(f.nome) || isDocumentoPec(f.nome) || /(^|\/\s*)pec\b/i.test(f.cartella);
+  const piuRecenti = <T extends { data: string }>(xs: T[]) => xs.sort((x, y) => y.data.localeCompare(x.data));
+  return [
+    ...piuRecenti(invii).map((f) => ({ ...f, tipo: "inviata" as const })),
+    ...piuRecenti(altri.filter(sembraPec)).map((f) => ({ ...f, ricevute: [] as string[], tipo: "pec" as const })),
+    ...piuRecenti(altri.filter((f) => !sembraPec(f))).map((f) => ({ ...f, ricevute: [] as string[], tipo: "pdf" as const })),
+    ...piuRecenti(ricevuteSole).map((f) => ({ ...f, ricevute: [] as string[], tipo: "ricevuta" as const })),
+  ]
+    .slice(0, 300)
+    .map(({ id, nome, data, cartella, ricevute, tipo }) => ({ id, nome, data, cartella, ricevute, tipo }));
 }
 
 /** Modello da un documento salvato (PEC .eml o PDF) di questo o di un altro cliente. */
-export async function modelloDaDocumento(documentId: string, clientId: string): Promise<Modello> {
+export async function modelloDaDocumento(documentId: string, clientId: string, opz: { daRicevuta?: boolean } = {}): Promise<Modello> {
   await richiediProfilo();
   const supabase = await createClient();
   const [{ data: doc }, { data: nuovo }] = await Promise.all([
     supabase
       .from("documents")
-      .select("nome, mime_type, storage_path, office_id, clients(nome, cognome, codice_fiscale, tags)")
+      .select("nome, mime_type, storage_path, office_id, client_id, folder_id, clients(nome, cognome, codice_fiscale, tags)")
       .eq("id", documentId)
       .maybeSingle(),
     supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle(),
@@ -483,6 +484,29 @@ export async function modelloDaDocumento(documentId: string, clientId: string): 
   if (/\.pdf$/i.test(doc.nome) || doc.mime_type === "application/pdf") {
     const m = await pecDaPdf(dati);
     if ("errore" in m) return { errore: m.errore };
+    // è una ricevuta (dal nome o dal contenuto)? si usa l'invio con lo stesso nome
+    if (tipoRicevuta(doc.nome) || (m.grezzo && sembraRicevuta(m.grezzo))) {
+      const { data: fratelli } = await supabase
+        .from("documents")
+        .select("id, nome, created_at, folder_id")
+        .eq("client_id", doc.client_id)
+        .neq("id", documentId)
+        .ilike("nome", "%.pdf");
+      const invio = (fratelli ?? [])
+        .filter((f) => !tipoRicevuta(f.nome) && stessoNome(f.nome, doc.nome))
+        .sort((x, y) => Number(y.folder_id === doc.folder_id) - Number(x.folder_id === doc.folder_id))[0];
+      if (invio && !opz.daRicevuta) {
+        const r = await modelloDaDocumento(invio.id, clientId, { daRicevuta: true });
+        return r.errore ? r : { ...r, avviso: `Era una ricevuta: ho usato la PEC inviata «${invio.nome}». ${r.avviso ?? ""}`.trim() };
+      }
+      const dr = datiDaRicevuta(m.grezzo ?? "");
+      return adatta(
+        { destinatario: dr.destinatario ?? m.destinatario, oggetto: dr.oggetto || m.oggetto, testo: "" },
+        doc.clients,
+        nuovo,
+        " È una ricevuta e non ho trovato la PEC inviata con lo stesso nome: ho preso oggetto e destinatario, il testo va scritto.",
+      );
+    }
     return adatta(m, doc.clients, nuovo);
   }
   return { errore: "Formato non supportato: usa una PEC (.eml) o un PDF" };

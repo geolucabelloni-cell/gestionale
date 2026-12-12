@@ -381,16 +381,14 @@ test("scrivi PEC partendo da una PEC salvata nella pratica (.eml) o da un PDF ca
   });
   const percorso = `${sede}/${cliente}/istanza.eml`;
   await db.storage.from("documenti").upload(percorso, new Uint8Array(eml), { contentType: "message/rfc822" });
-  await db
-    .from("documents")
-    .insert({
-      client_id: cliente,
-      office_id: sede,
-      case_id: pratica!.id,
-      nome: "PEC inviata - ISTANZA SOLLECITO CITTADINANZA.eml",
-      storage_path: percorso,
-      mime_type: "message/rfc822",
-    });
+  await db.from("documents").insert({
+    client_id: cliente,
+    office_id: sede,
+    case_id: pratica!.id,
+    nome: "PEC inviata - ISTANZA SOLLECITO CITTADINANZA.eml",
+    storage_path: percorso,
+    mime_type: "message/rfc822",
+  });
 
   await accedi(page);
   await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
@@ -423,4 +421,71 @@ test("scrivi PEC partendo da una PEC salvata nella pratica (.eml) o da un PDF ca
   await expect(page.locator("input[name=destinatario]")).toHaveValue("questura.ufficioimmigrazione@pec.interno.it");
   await expect(page.locator("input[name=oggetto]")).toHaveValue("RICHIESTA APPUNTAMENTO RINNOVO PERMESSO");
   await expect(page.locator("textarea[name=testo]")).toHaveValue(/si chiede un appuntamento per il rinnovo/);
+});
+
+test("PEC salvate in PDF come allo studio: invio riconosciuto dal nome delle ricevute; cliccando una ricevuta si usa l'invio", async ({ page }) => {
+  const { PDFDocument, StandardFonts } = await import("pdf-lib");
+  const sede = await sedeDiProva();
+  const cliente = await creaCliente({ nome: "Amal", cognome: "Pdfsalvata" });
+  const { data: pratica } = await db.from("cases").insert({ client_id: cliente, office_id: sede, tipo: "Visto familiare" }).select("id").single();
+  const { data: radice } = await db.from("folders").insert({ client_id: cliente, office_id: sede, nome: "PEC" }).select("id").single();
+  const { data: giorno } = await db
+    .from("folders")
+    .insert({ client_id: cliente, office_id: sede, nome: "10DIC26", parent_id: radice!.id })
+    .select("id")
+    .single();
+  const pdf = async (righe: string[]) => {
+    const d = await PDFDocument.create();
+    const font = await d.embedFont(StandardFonts.Helvetica);
+    const p = d.addPage([595, 842]);
+    righe.forEach((r, i) => p.drawText(r, { x: 30, y: 800 - i * 16, size: 10, font }));
+    return Buffer.from(await d.save());
+  };
+  const salva = async (nome: string, contenuto: Buffer) => {
+    const pp = `${sede}/${cliente}/${crypto.randomUUID()}.pdf`;
+    await db.storage.from("documenti").upload(pp, new Uint8Array(contenuto), { contentType: "application/pdf" });
+    await db
+      .from("documents")
+      .insert({ client_id: cliente, office_id: sede, case_id: pratica!.id, nome, storage_path: pp, mime_type: "application/pdf", folder_id: giorno!.id });
+  };
+  await salva(
+    "RICHIESTA_APPUNTAMENTO_URGENTE_PER_VISTO_FAMILIARE_UE_Sig.ra_PDFSALVATA.pdf",
+    await pdf([
+      "Da: studio@pec.test",
+      "A: consolato.visti@cert.esteri.it",
+      "Oggetto: RICHIESTA APPUNTAMENTO URGENTE PER VISTO FAMILIARE UE - Sig.ra PDFSALVATA",
+      "Spett.le Consolato,",
+      "si chiede un appuntamento urgente per il visto della Sig.ra Pdfsalvata Amal.",
+    ]),
+  );
+  const ricevuta = (tipo: string) => [
+    `Ricevuta di ${tipo}`,
+    'Il messaggio "RICHIESTA APPUNTAMENTO URGENTE PER VISTO FAMILIARE UE - Sig.ra PDFSALVATA"',
+    'indirizzato a: "consolato.visti@cert.esteri.it" e stato accettato dal sistema.',
+  ];
+  await salva("ACCETTAZIONE_RICHIESTA_APPUNTAMENTO_URGENTE_PER_VISTO_FAMILIARE_UE_Sig.ra_PDFSAL.pdf", await pdf(ricevuta("accettazione")));
+  await salva("CONSEGNA_RICHIESTA_APPUNTAMENTO_URGENTE_PER_VISTO_FAMILIARE_UE_Sig.ra_PDFSALVATA_.pdf", await pdf(ricevuta("avvenuta consegna")));
+  await salva(
+    "CONSEGNA_SOLLECITO_SENZA_INVIO_SALVATO_PDFSALVATA.pdf",
+    await pdf(["Ricevuta di avvenuta consegna", 'Il messaggio "SOLLECITO SENZA INVIO" indirizzato a: "questura@pec.interno.it" e stato consegnato.']),
+  );
+
+  await accedi(page);
+  await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await page.getByRole("button", { name: "Scrivi PEC" }).click();
+  const elenco = page.getByRole("list", { name: "PEC salvate" });
+  // l'invio in cima con le sue ricevute; le due ricevute non compaiono da sole; la ricevuta senza invio in fondo
+  await expect(elenco.getByRole("listitem").first()).toContainText("PEC inviata");
+  await expect(elenco.getByRole("listitem").first()).toContainText("ricevute: accettazione, consegna");
+  await expect(elenco.getByText(/^ACCETTAZIONE_RICHIESTA/)).toHaveCount(0);
+  await expect(elenco.getByRole("listitem").last()).toContainText("ricevuta (invio non trovato)");
+  await elenco.getByRole("listitem").first().getByRole("button").click();
+  await expect(page.locator("input[name=destinatario]")).toHaveValue("consolato.visti@cert.esteri.it");
+  await expect(page.locator("input[name=oggetto]")).toHaveValue("RICHIESTA APPUNTAMENTO URGENTE PER VISTO FAMILIARE UE - Sig.ra PDFSALVATA");
+  await expect(page.locator("textarea[name=testo]")).toHaveValue(/si chiede un appuntamento urgente/);
+  // la ricevuta senza invio: oggetto e destinatario, il testo va scritto
+  await elenco.getByRole("listitem").last().getByRole("button").click();
+  await expect(page.getByText(/È una ricevuta e non ho trovato la PEC inviata/)).toBeVisible();
+  await expect(page.locator("input[name=oggetto]")).toHaveValue("SOLLECITO SENZA INVIO");
+  await expect(page.locator("input[name=destinatario]")).toHaveValue("questura@pec.interno.it");
 });

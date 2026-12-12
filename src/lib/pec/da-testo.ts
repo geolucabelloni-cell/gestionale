@@ -8,8 +8,18 @@ const INTESTAZIONE = /^\s*(da|from|inviato|data|date|a|to|cc|ccn|oggetto|subject
 const FILE = /\.(pdf|p7m|jpe?g|png|tiff?|heic|docx?|odt|xlsx?|zip|rar|eml|txt|xml)\b/i;
 const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 
+const SALUTO = /^(?:Spett\.?le|Spettabile|Gentil[ei]|Egregi[oa]?|Ill\.?mo|On\.?le|Alla\s|Al\s|Buongiorno|Buonasera)\b/i;
+
+/** Alcuni PDF non hanno gli «a capo»: si rimettono prima delle intestazioni e del saluto iniziale. */
+function conAcapo(t: string) {
+  if (t.includes("\n") || !/\b(oggetto|da)\s*:/i.test(t)) return t;
+  return t
+    .replace(/\s+(?=(?:Da|Inviato|Data|A|Cc|Oggetto|Allegati)\s*:)/g, "\n")
+    .replace(/\s+(?=(?:Spett\.?le|Spettabile|Gentil[ei]|Egregi[oa]?|Ill\.?mo|On\.?le|Buongiorno|Buonasera)\b)/, "\n");
+}
+
 export function leggiPecDaTesto(grezzo: string): PecDaTesto {
-  const righe = grezzo.replace(/\r/g, "").split("\n");
+  const righe = conAcapo(grezzo.replace(/\r/g, "")).split("\n");
   const campi: Record<string, string[]> = {};
   let corrente: string | null = null;
   let i = 0;
@@ -30,6 +40,7 @@ export function leggiPecDaTesto(grezzo: string): PecDaTesto {
       continue;
     }
     // continuazione: oggetto lungo o elenco di allegati (nomi di file)
+    if (SALUTO.test(r)) break; // «Spett.le …»: inizia il testo
     if (corrente === "oggetto" || corrente === "subject" || ((corrente === "allegati" || corrente === "attachments") && FILE.test(r))) {
       campi[corrente].push(r);
       continue;
