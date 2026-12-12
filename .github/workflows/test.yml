@@ -31,7 +31,15 @@ jobs:
         run: npm run test:unit
 
       - name: Avvia Supabase locale
-        run: npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor,postgres-meta
+        # a volte il server di GitHub ha una porta occupata: si ferma tutto e si riprova (fino a 3 volte)
+        run: |
+          for tentativo in 1 2 3; do
+            npx supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,supavisor,postgres-meta && exit 0
+            echo "Avvio non riuscito (tentativo $tentativo): riprovo"
+            npx supabase stop --no-backup || true
+            sleep 10
+          done
+          exit 1
 
       - name: Sicurezza del database (tentativi di accesso non autorizzato)
         run: npm run test:sicurezza
