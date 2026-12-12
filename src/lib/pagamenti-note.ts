@@ -5,8 +5,8 @@
  * Il blocco IN CIMA (il primo) contiene i pagamenti: una riga con il preventivo («PREV 2500», «TOT 2500»,
  * «PREVENTIVO: 2500», «PROT. SPECIALE 800»…) e sotto gli acconti («ACC 500 12.03.23 contanti», «ACCONTO 500 (12/03/23)»).
  * Possono esserci più sezioni (es. «RICORSO 800» con i suoi acconti, o una penale): restano voci separate.
- * Nei blocchi successivi del diario possono comparire altri «ACC / SALDO / PAGATO»: si confrontano con la parte in cima;
- * quelli già presenti si scartano, gli altri vanno verificati da una persona.
+ * Nei blocchi successivi del diario possono comparire altri «ACC / SALDO / PAGATO»: si confrontano con la parte in cima
+ * e si decide in automatico (doppione, dentro il preventivo, oltre…); i casi dubbi restano elencati e modificabili.
  * Il campo «Valore» di TeamSystem NON si usa.
  * Solo logica pura: usata nel browser (anteprima) e nelle prove.
  */
@@ -37,8 +37,8 @@ export type EsitoPratica = {
   preventivi: Partial<Record<Sezione, number>>;
   /** pagamenti in cima, e quelli del diario coerenti con il preventivo in cima: si salvano */
   pagamenti: PagamentoNota[];
-  /** pagamenti nel diario senza preventivo in cima o oltre il preventivo: decide una persona */
-  daVerificare: PagamentoNota[];
+  /** casi dubbi decisi in automatico (incluso sì/no, con il motivo): si possono cambiare nell'anteprima */
+  scelte: (PagamentoNota & { incluso: boolean; motivo: string })[];
   /** pagamenti nel diario già presenti in cima (non si aggiungono) */
   doppioni: number;
   /** righe «pagato» che riguardano altro (bollettino, marca da bollo, kit…) */
@@ -168,7 +168,7 @@ function pagamentiRiga(
 const giorni = (a: string | null, b: string | null) => (a && b ? Math.abs(new Date(a).getTime() - new Date(b).getTime()) / 86_400_000 : 0);
 
 export function leggiPagamentiNote(codice: string, annotazioni: string | undefined, dataApertura: string | null, oggi: string): EsitoPratica {
-  const esito: EsitoPratica = { codice, preventivi: {}, pagamenti: [], daVerificare: [], doppioni: 0, esclusi: 0, problemi: [] };
+  const esito: EsitoPratica = { codice, preventivi: {}, pagamenti: [], scelte: [], doppioni: 0, esclusi: 0, problemi: [] };
   const lista = blocchi(annotazioni ?? "");
   if (!lista.length) return esito;
   const annoApertura = dataApertura ? Number(dataApertura.slice(0, 4)) : null;
@@ -184,10 +184,9 @@ export function leggiPagamentiNote(codice: string, annotazioni: string | undefin
       sezione = sezioneDi(riga, sezione);
       for (const p of pagamentiRiga(riga, annoCima, cima.data ?? dataApertura)) {
         const voce: PagamentoNota = { chiave: `${codice}:c${n++}`, sezione, ...p, riga, dove: "cima" };
-        if (p.importo > MASSIMO_AUTOMATICO) {
-          esito.daVerificare.push(voce);
-          esito.problemi.push({ chiave: voce.chiave, messaggio: `Importo molto alto (${p.importo} €): è un pagamento allo studio? «${riga}»` });
-        } else esito.pagamenti.push(voce);
+        if (p.importo > MASSIMO_AUTOMATICO)
+          esito.scelte.push({ ...voce, incluso: false, motivo: `oltre ${MASSIMO_AUTOMATICO} €: probabilmente non è un pagamento allo studio` });
+        else esito.pagamenti.push(voce);
       }
       return;
     }
@@ -206,9 +205,18 @@ export function leggiPagamentiNote(codice: string, annotazioni: string | undefin
     }
   });
 
-  // 2. blocchi successivi: confronto con la parte in cima.
-  //    Già scritto in cima → doppione. Dentro il preventivo della sua voce (sommato agli altri) → coerente, si salva.
-  //    Senza preventivo o oltre il preventivo → lo decide una persona.
+  // 1b. preventivo non scritto in cima: si cerca più avanti nel diario («PREV 2500», «TOT 2500»)
+  if (!Object.keys(esito.preventivi).length)
+    for (const b of lista.slice(1))
+      for (const riga of b.righe) {
+        if (PAROLA_PAGAMENTO.test(riga) || !PAROLA_TESTA.test(riga)) continue;
+        const imp = importo(senzaDate(riga));
+        if (imp === null || imp < MINIMO_PREVENTIVO) continue;
+        const s = /ricors/i.test(riga) ? "ricorso" : /penal/i.test(riga) ? "penale" : "principale";
+        esito.preventivi[s] ??= imp;
+      }
+
+  // 2. blocchi successivi: confronto con la parte in cima, decisione automatica per ogni pagamento
   const dalDiario: PagamentoNota[] = [];
   lista.slice(1).forEach((b, bi) => {
     const anno = b.data ? Number(b.data.slice(0, 4)) : annoCima;
@@ -217,37 +225,43 @@ export function leggiPagamentiNote(codice: string, annotazioni: string | undefin
       if (/pagat/i.test(riga) && NON_STUDIO.test(riga)) return void esito.esclusi++;
       pagamentiRiga(riga, anno, b.data).forEach((p, k) => {
         const voce: PagamentoNota = { chiave: `${codice}:d${bi}-${ri}-${k}`, sezione: sezioneDi(riga, "principale"), ...p, riga, dove: "diario" };
+        // già scritto (stesso importo, data vicina o mancante): doppione
         const uguale = [...esito.pagamenti, ...dalDiario].some((c) => c.importo === p.importo && (giorni(c.data, p.data) <= 7 || !c.data || !p.data));
         if (uguale) return void esito.doppioni++;
         dalDiario.push(voce);
       });
     });
   });
-  const pagatoVoce = (s: Sezione) => esito.pagamenti.filter((p) => p.sezione === s).reduce((t, p) => t + p.importo, 0);
+  const inCima = esito.pagamenti.slice();
   const sommaVoce: Partial<Record<Sezione, number>> = {};
   for (const v of dalDiario.sort((a, b) => (a.data ?? "").localeCompare(b.data ?? ""))) {
     const prev = esito.preventivi[v.sezione];
-    const gia = (sommaVoce[v.sezione] ??= pagatoVoce(v.sezione));
-    if (v.importo > MASSIMO_AUTOMATICO) {
-      esito.daVerificare.push(v);
-      esito.problemi.push({ chiave: v.chiave, messaggio: `Importo molto alto (${v.importo} €) nel diario: «${v.riga}»` });
-    } else if (prev !== undefined && gia + v.importo <= prev + 0.5) {
-      esito.pagamenti.push(v); // coerente con il preventivo scritto in cima
+    const gia = (sommaVoce[v.sezione] ??= esito.pagamenti.filter((p) => p.sezione === v.sezione).reduce((t, p) => t + p.importo, 0));
+    const salva = (motivo: string | null) => {
       sommaVoce[v.sezione] = gia + v.importo;
-    } else {
-      esito.daVerificare.push(v);
-      v.motivo = prev === undefined ? "nessun preventivo in cima per questa voce" : `supererebbe il preventivo (${gia} € già pagati su ${prev} €)`;
-    }
+      if (motivo) esito.scelte.push({ ...v, incluso: true, motivo });
+      else esito.pagamenti.push(v);
+    };
+    if (v.importo > MASSIMO_AUTOMATICO)
+      esito.scelte.push({ ...v, incluso: false, motivo: `oltre ${MASSIMO_AUTOMATICO} €: probabilmente non è un pagamento allo studio` });
+    else if (prev === undefined) salva(v.tipo === "pagato" ? "«pagato» in una pratica senza preventivo: salvato" : null);
+    else if (gia + v.importo <= prev + 0.5)
+      salva(null); // dentro il preventivo
+    else if (inCima.some((c) => c.importo === v.importo && c.sezione === v.sezione))
+      esito.scelte.push({ ...v, incluso: false, motivo: `stesso importo già scritto in cima (con un'altra data): probabile doppione` });
+    else salva(`oltre il preventivo (${gia} € già pagati su ${prev} €): salvato comunque`);
   }
 
   // 3. cose strane da far controllare
   const totPrev = Object.values(esito.preventivi).reduce((s, x) => s + (x ?? 0), 0);
-  const totPag = esito.pagamenti.filter((p) => p.dove === "cima").reduce((s, p) => s + p.importo, 0);
-  if (esito.pagamenti.length && !totPrev)
-    esito.problemi.push({ chiave: `${codice}:senza-prev`, messaggio: `Acconti in cima (${totPag} €) ma nessun preventivo.` });
-  if (totPrev && totPag > totPrev + 0.5)
-    esito.problemi.push({ chiave: `${codice}:oltre`, messaggio: `Pagato in cima ${totPag} € su un preventivo di ${totPrev} €.` });
-  for (const p of [...esito.pagamenti, ...esito.daVerificare])
-    if (p.data && p.data > oggi) esito.problemi.push({ chiave: p.chiave, messaggio: `Data nel futuro (${p.data}): «${p.riga}».` });
+  const salvati = [...esito.pagamenti, ...esito.scelte.filter((x) => x.incluso)];
+  const totPag = salvati.reduce((s, p) => s + p.importo, 0);
+  if (salvati.length && !totPrev)
+    esito.problemi.push({
+      chiave: `${codice}:senza-prev`,
+      messaggio: `Pagamenti per ${totPag} € ma nessun preventivo: il compenso della pratica resta vuoto.`,
+    });
+  if (totPrev && totPag > totPrev + 0.5) esito.problemi.push({ chiave: `${codice}:oltre`, messaggio: `Pagato ${totPag} € su un preventivo di ${totPrev} €.` });
+  for (const p of salvati) if (p.data && p.data > oggi) esito.problemi.push({ chiave: p.chiave, messaggio: `Data nel futuro (${p.data}): «${p.riga}».` });
   return esito;
 }

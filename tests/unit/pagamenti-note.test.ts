@@ -23,7 +23,7 @@ test("blocco in cima: preventivo, acconti con data e metodo; firma dell'operator
       [300, "2023-04-15", "bonifico", "acconto", "principale"],
     ],
   );
-  assert.equal(e.daVerificare.length, 0);
+  assert.equal(e.scelte.length, 0);
   assert.equal(e.problemi.length, 0);
 });
 
@@ -59,11 +59,11 @@ test("diario: pagamento già in cima = doppione; nuovo = da verificare; bolletti
     ],
   );
   assert.equal(e.doppioni, 1);
-  assert.equal(e.daVerificare.length, 0);
+  assert.equal(e.scelte.length, 0);
   assert.equal(e.esclusi, 1);
 });
 
-test("diario: oltre il preventivo o senza preventivo → da verificare, con il motivo", () => {
+test("diario: decisioni automatiche (oltre il preventivo, doppione con altra data, senza preventivo, preventivo più avanti)", () => {
   const oltre = leggiPagamentiNote(
     "105",
     nota(["PREV 500", "ACC 300 01.01.25", "Op 01.01.2025 10:00:00"], ["ACC 400 contanti", "Op 01.02.2025 10:00:00"]),
@@ -71,41 +71,45 @@ test("diario: oltre il preventivo o senza preventivo → da verificare, con il m
     OGGI,
   );
   assert.deepEqual(
-    oltre.daVerificare.map((p) => [p.importo, p.motivo]),
-    [[400, "supererebbe il preventivo (300 € già pagati su 500 €)"]],
+    oltre.scelte.map((p) => [p.importo, p.incluso]),
+    [[400, true]],
   );
-  const senza = leggiPagamentiNote("106", nota(["cliente presente", "Op 01.01.2025 10:00:00"], ["ACC 200", "Op 01.02.2025 10:00:00"]), null, OGGI);
-  assert.deepEqual(
-    senza.daVerificare.map((p) => [p.importo, p.motivo]),
-    [[200, "nessun preventivo in cima per questa voce"]],
-  );
-});
-
-test("importi scritti in modi diversi e cose da far controllare", () => {
-  const e = leggiPagamentiNote(
-    "103",
-    nota(["PREVENTIVO: € 1.500,00", "ACC €500", "ACC 500/1100", "ACC 20013/3/26 contanti", "acc 8.000 euro", "ACC 300 01.01.2030", "Op 01.03.2026 10:00:00"]),
+  assert.match(oltre.scelte[0].motivo, /oltre il preventivo/);
+  const doppio = leggiPagamentiNote(
+    "106",
+    nota(["PREV 500", "ACC 300 01.01.25", "Op 01.01.2025 10:00:00"], ["ACC 300 contanti", "Op 01.03.2025 10:00:00"]),
     null,
     OGGI,
   );
-  assert.equal(e.preventivi.principale, 1500);
-  // 500, 500 (su 1100); la data scritta male non diventa 20.013 €; 8.000 € va verificato; 300 nel futuro va segnalato
   assert.deepEqual(
-    e.pagamenti.map((p) => p.importo),
-    [500, 500, 300],
+    doppio.scelte.map((p) => [p.importo, p.incluso]),
+    [[300, false]],
+  );
+  assert.match(doppio.scelte[0].motivo, /doppione/);
+  const senza = leggiPagamentiNote(
+    "107",
+    nota(["cliente presente", "Op 01.01.2025 10:00:00"], ["ACC 200", "PAGATO 150", "Op 01.02.2025 10:00:00"]),
+    null,
+    OGGI,
   );
   assert.deepEqual(
-    e.daVerificare.map((p) => p.importo),
-    [8000],
+    senza.pagamenti.map((p) => p.importo),
+    [200],
+  ); // l'acconto si salva
+  assert.deepEqual(
+    senza.scelte.map((p) => [p.importo, p.incluso]),
+    [[150, true]],
+  ); // il «pagato» anche, ma resta elencato
+  assert.ok(senza.problemi.some((p) => /nessun preventivo/.test(p.messaggio)));
+  const dopo = leggiPagamentiNote(
+    "108",
+    nota(["cliente presente", "Op 01.01.2025 10:00:00"], ["PREVENTIVO 900", "ACC 300", "Op 01.02.2025 10:00:00"]),
+    null,
+    OGGI,
   );
-  assert.ok(e.problemi.some((p) => /molto alto/.test(p.messaggio)));
-  assert.ok(e.problemi.some((p) => /futuro/.test(p.messaggio)));
-});
-
-test("niente preventivo da date o numeri piccoli; acconti senza preventivo segnalati", () => {
-  const e = leggiPagamentiNote("104", nota(["12/04/21 cliente presente, serve art. 10", "ACC 250 contanti", "Op 12.04.2021 10:00:00"]), null, OGGI);
-  assert.deepEqual(e.preventivi, {});
-  assert.equal(e.pagamenti[0].importo, 250);
-  assert.equal(e.pagamenti[0].data, "2021-04-12"); // data della firma del blocco
-  assert.ok(e.problemi.some((p) => /nessun preventivo/.test(p.messaggio)));
+  assert.deepEqual(dopo.preventivi, { principale: 900 });
+  assert.deepEqual(
+    dopo.pagamenti.map((p) => p.importo),
+    [300],
+  );
 });

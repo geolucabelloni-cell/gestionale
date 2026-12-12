@@ -65,3 +65,33 @@ export async function salvaCompenso(caseId: string, valore: string, clientId: st
   revalidatePath(`/clienti/${clientId}`);
   return { ok: "Compenso salvato" };
 }
+
+/** Correzione di un pagamento storico (importato dalle note di TeamSystem, senza ricevuta). Titolare o sede centrale. */
+export async function modificaPagamentoStorico(id: string, f: { importo: string; data: string; metodo: string; descrizione: string }, clientId: string) {
+  const p = await richiediProfilo();
+  if (p.ruolo === "operatore") return { errore: "Solo il titolare può correggere un pagamento" };
+  const importo = leggiImporto(f.importo);
+  if (importo === null || importo <= 0) return { errore: "Importo non valido" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.data)) return { errore: "Data non valida" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("modifica_pagamento_storico", {
+    id_pagamento: id,
+    nuovo_importo: importo,
+    nuova_data: f.data,
+    nuovo_metodo: f.metodo as Database["public"]["Enums"]["metodo_pagamento"],
+    nuova_descrizione: f.descrizione,
+  });
+  if (error) return { errore: error.message };
+  revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Pagamento corretto" };
+}
+
+export async function eliminaPagamentoStorico(id: string, clientId: string) {
+  const p = await richiediProfilo();
+  if (p.ruolo === "operatore") return { errore: "Solo il titolare può eliminare un pagamento" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("elimina_pagamento_storico", { id_pagamento: id });
+  if (error) return { errore: error.message };
+  revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Pagamento eliminato" };
+}

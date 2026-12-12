@@ -439,3 +439,30 @@ describe("16. pagamenti storici senza ricevuta", () => {
     assert.equal(r.data.numero_ricevuta, null);
   });
 });
+
+describe("17. correzione dei pagamenti storici", () => {
+  before(async () => {
+    d.storico = (await d.adm.from("payments").insert({ client_id: d.cli, office_id: d.milano, importo: 70, anno: 0, numero_ricevuta: 0, codice_esterno: "ts-nota:corr" }).select("id").single()).data.id;
+  });
+  const modifica = (c, id) => c.rpc("modifica_pagamento_storico", { id_pagamento: id, nuovo_importo: 1, nuova_data: "2024-01-01", nuovo_metodo: "contanti", nuova_descrizione: "hack" });
+  test("l'operatore non corregge né elimina pagamenti storici", async () => {
+    assert.ok(conErrore(await modifica(d.op2.c, d.storico)));
+    assert.ok(conErrore(await d.op2.c.rpc("elimina_pagamento_storico", { id_pagamento: d.storico })));
+  });
+  test("il titolare di un'altra sede non li tocca", async () => {
+    assert.ok(conErrore(await modifica(d.tor.c, d.storico)));
+    assert.ok(conErrore(await d.tor.c.rpc("elimina_pagamento_storico", { id_pagamento: d.storico })));
+  });
+  test("un incasso con ricevuta non si corregge così (si annulla)", async () => assert.ok(conErrore(await modifica(d.adm, d.pagamento))));
+  test("importo e dati restano quelli originali dopo i tentativi", async () => {
+    const { data } = await admin.from("payments").select("importo, descrizione").eq("id", d.storico).single();
+    assert.equal(Number(data.importo), 70);
+    const { data: ric } = await admin.from("payments").select("importo").eq("id", d.pagamento).single();
+    assert.equal(Number(ric.importo), 150);
+  });
+  test("la sede centrale corregge un pagamento storico (consentito)", async () => {
+    assert.ok(!conErrore(await modifica(d.adm, d.storico)));
+    const { data } = await admin.from("payments").select("importo").eq("id", d.storico).single();
+    assert.equal(Number(data.importo), 1);
+  });
+});

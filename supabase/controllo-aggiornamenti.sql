@@ -30,7 +30,8 @@ with c(n, nome, fatto) as (values
   (22, 'aggiornamento-22-velocita-molti-dati.sql',      to_regclass('public.conversazioni_wa') is not null and to_regprocedure('public.ids_per_parola(text, boolean)') is not null
                                                           and pg_get_functiondef('public.cerca_clienti(text[], boolean)'::regprocedure) like '%ids_per_parola%'),
   (23, 'aggiornamento-23-pagamenti-storici.sql',        exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'payments'
-                                                          and column_name = 'numero_ricevuta' and is_nullable = 'YES'))
+                                                          and column_name = 'numero_ricevuta' and is_nullable = 'YES')
+                                                          and to_regprocedure('public.elimina_pagamento_storico(uuid)') is not null)
 )
 select n as numero, nome as file, case when fatto then 'fatto' else '>>> DA FARE <<<' end as stato
 from c order by n;

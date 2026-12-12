@@ -978,6 +978,9 @@ isOneToOne: false
               "client_id": string,"cliente_nome": string,"dimensione": number,"eliminato_at": string,"eliminato_da_nome": string,"giorni_rimasti": number,"id": string,"nome": string
             }[]
                            },
+"elimina_pagamento_storico":
+{ Args: { "id_pagamento": string }; Returns: undefined
+                           },
 "file_registrato":
 { Args: { "percorso": string }; Returns: boolean
                            },
@@ -995,6 +998,9 @@ isOneToOne: false
                            },
 "mfa_ok":
 { Args: Record<PropertyKey, never>; Returns: boolean
+                           },
+"modifica_pagamento_storico":
+{ Args: { "id_pagamento": string,"nuova_data": string,"nuova_descrizione": string,"nuovo_importo": number,"nuovo_metodo": Database["public"]['Enums']["metodo_pagamento"] }; Returns: undefined
                            },
 "pratica_nel_cestino":
 { Args: { "pratica": string }; Returns: boolean

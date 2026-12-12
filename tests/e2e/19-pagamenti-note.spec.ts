@@ -55,10 +55,10 @@ test("pagamenti dalle note di TeamSystem: anteprima, «da verificare», salvatag
   await expect(conta("Con ricorso o penale")).toHaveText("1");
   await expect(conta("Doppioni nel diario (ignorati)")).toHaveText("1"); // «12/03/23 ACC 500» è già in cima
   await expect(page.getByText(/1 righe «pagato» riguardano bollettini/)).toBeVisible();
-  // il saldo scritto più avanti supererebbe il preventivo (900 + 900 > 1500): decide l'utente
-  const verifica = page.getByRole("checkbox", { name: /900,00.*SALDO 900 contanti/ });
-  await expect(verifica).not.toBeChecked();
-  await verifica.check();
+  // il saldo scritto più avanti supererebbe il preventivo (900 + 900 > 1500): il gestionale decide (salvato) e lo elenca, modificabile
+  await page.getByText(/Casi dubbi decisi in automatico: 1 salvati, 0 scartati/).click();
+  const scelta = page.getByRole("checkbox", { name: /900,00.*SALDO 900 contanti.*oltre il preventivo/ });
+  await expect(scelta).toBeChecked();
   await page.getByRole("button", { name: /Salva i pagamenti \(5\)/ }).click();
   await expect(page.getByText(/Fatto: 5 pagamenti nuovi, 1 compensi aggiornati/)).toBeVisible({ timeout: 30_000 });
 
@@ -78,9 +78,20 @@ test("pagamenti dalle note di TeamSystem: anteprima, «da verificare», salvatag
   await page.getByRole("button", { name: /Salva i pagamenti/ }).click();
   await expect(page.getByText(/Fatto: 0 pagamenti nuovi/)).toBeVisible({ timeout: 30_000 });
 
-  // nella pratica: pagamenti storici senza ricevuta, le ricevute nuove partono dal numero giusto
+  // nella pratica: pagamenti storici senza ricevuta, correggibili ed eliminabili; le ricevute nuove partono dal numero giusto
   await page.goto(`/clienti/${pratica!.client_id}?tab=pratiche&pratica=${pratica!.id}&sez=pagamenti`);
   await expect(page.getByText("storico").first()).toBeVisible();
+  const rigaSaldo = page.getByRole("row").filter({ hasText: "SALDO 900" });
+  await rigaSaldo.getByRole("button", { name: "Correggi il pagamento storico" }).click();
+  await page.getByLabel("Importo").fill("850");
+  await page.getByRole("button", { name: "Salva", exact: true }).click();
+  await expect(page.getByRole("row").filter({ hasText: "SALDO 900" }).getByText("850,00")).toBeVisible();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("row").filter({ hasText: "ACC 100 bonifico" }).getByRole("button", { name: "Elimina il pagamento storico" }).click();
+  await expect(page.getByRole("row").filter({ hasText: "ACC 100 bonifico" })).toHaveCount(0);
+  const { data: dopo } = await db.from("payments").select("importo").eq("case_id", pratica!.id).order("data");
+  expect(dopo!.map((p) => Number(p.importo))).toEqual([500, 300, 200, 850]);
+  expect((await db.from("audit_log").select("azione").in("azione", ["modifica_pagamento_storico", "elimina_pagamento_storico"])).data!.length).toBe(2);
   const { data: nuovo } = await db
     .from("payments")
     .insert({ client_id: pratica!.client_id, office_id: "00000000-0000-0000-0000-000000000000", importo: 100, anno: 0, numero_ricevuta: 0, data: "2023-08-01" })

@@ -1,9 +1,9 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { Plus, FileText, Ban, Check } from "lucide-react";
+import { Plus, FileText, Ban, Check, Pencil, Trash2 } from "lucide-react";
 import { inviaSenzaReset } from "@/lib/form";
-import { annullaIncasso, registraIncasso, salvaCompenso } from "@/app/(app)/clienti/pagamenti-actions";
+import { annullaIncasso, eliminaPagamentoStorico, modificaPagamentoStorico, registraIncasso, salvaCompenso } from "@/app/(app)/clienti/pagamenti-actions";
 import { euro, METODI_PAGAMENTO } from "@/lib/importi";
 import { data as fmtData } from "@/lib/format";
 
@@ -251,9 +251,60 @@ function FormIncasso({ clientId, pratiche, iniziale, oggi, onChiudi }: { clientI
   );
 }
 
+/** Correzione di un pagamento storico (importato dalle note di TeamSystem): importo, data, metodo, descrizione. */
+function ModificaStorico({ i, clientId, onChiudi }: { i: Incasso; clientId: string; onChiudi: () => void }) {
+  const [f, setF] = useState({ importo: String(i.importo).replace(".", ","), data: i.data, metodo: i.metodo, descrizione: i.descrizione ?? "" });
+  const [errore, setErrore] = useState<string | null>(null);
+  const [inCorso, avvia] = useTransition();
+  return (
+    <tr className="bg-amber-50/40">
+      <td className="px-4 py-2">
+        <input type="date" className="input py-1 text-xs" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} aria-label="Data" />
+      </td>
+      <td className="px-4 py-2">
+        <input className="input w-24 py-1 text-right text-xs" value={f.importo} onChange={(e) => setF({ ...f, importo: e.target.value })} aria-label="Importo" />
+      </td>
+      <td className="px-4 py-2">
+        <select className="input py-1 text-xs" value={f.metodo} onChange={(e) => setF({ ...f, metodo: e.target.value as Incasso["metodo"] })} aria-label="Metodo">
+          {Object.entries(METODI_PAGAMENTO).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </td>
+      <td className="px-4 py-2" colSpan={2}>
+        <input className="input py-1 text-xs" value={f.descrizione} onChange={(e) => setF({ ...f, descrizione: e.target.value })} aria-label="Descrizione" />
+        {errore && <div className="text-xs text-red-600">{errore}</div>}
+      </td>
+      <td className="px-4 py-2 text-right whitespace-nowrap">
+        <button
+          className="btn-primary px-2 py-1 text-xs"
+          disabled={inCorso}
+          onClick={() =>
+            avvia(async () => {
+              const r = await modificaPagamentoStorico(i.id, f, clientId);
+              if (r.errore) setErrore(r.errore);
+              else onChiudi();
+            })
+          }
+        >
+          Salva
+        </button>
+        <button className="btn-ghost px-2 py-1 text-xs" onClick={onChiudi}>
+          Annulla
+        </button>
+      </td>
+    </tr>
+  );
+}
+
 function RigaIncasso({ i, puoAnnullare, clientId }: { i: Incasso; puoAnnullare: boolean; clientId: string }) {
   const [inCorso, avvia] = useTransition();
   const [errore, setErrore] = useState<string | null>(null);
+  const [modifica, setModifica] = useState(false);
+  const storico = i.numero_ricevuta === null;
+  if (modifica) return <ModificaStorico i={i} clientId={clientId} onChiudi={() => setModifica(false)} />;
   return (
     <tr className={i.annullato ? "text-slate-400" : ""}>
       <td className="px-4 py-2 whitespace-nowrap">{fmtData(i.data)}</td>
@@ -277,7 +328,26 @@ function RigaIncasso({ i, puoAnnullare, clientId }: { i: Incasso; puoAnnullare: 
         )}
       </td>
       <td className="px-4 py-2 text-right">
-        {puoAnnullare && !i.annullato && (
+        {puoAnnullare && storico && (
+          <span className="inline-flex gap-2">
+            <button className="text-slate-400 hover:text-brand-700" title="Correggi il pagamento storico" aria-label="Correggi il pagamento storico" onClick={() => setModifica(true)}>
+              <Pencil size={15} />
+            </button>
+            <button
+              className="text-slate-400 hover:text-red-600"
+              disabled={inCorso}
+              title="Elimina il pagamento storico"
+              aria-label="Elimina il pagamento storico"
+              onClick={() => {
+                if (confirm("Eliminare questo pagamento storico (letto dalle note di TeamSystem)?"))
+                  avvia(async () => setErrore((await eliminaPagamentoStorico(i.id, clientId)).errore ?? null));
+              }}
+            >
+              <Trash2 size={15} />
+            </button>
+          </span>
+        )}
+        {puoAnnullare && !storico && !i.annullato && (
           <button
             className="text-slate-400 hover:text-red-600"
             disabled={inCorso}

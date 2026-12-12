@@ -30,7 +30,7 @@ const SEZIONI: Record<string, string> = { principale: "", ricorso: "Ricorso", pe
  */
 export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: string; righe: Riga[]; modello: ModelloTS; pronto: boolean }) {
   const [esiti, setEsiti] = useState<EsitoPratica[] | null>(null);
-  const [scelti, setScelti] = useState<Set<string>>(new Set()); // pagamenti «da verificare» da salvare
+  const [scelti, setScelti] = useState<Set<string>>(new Set()); // casi dubbi da salvare (all'inizio: le scelte automatiche)
   const [saltate, setSaltate] = useState<Set<string>>(new Set()); // pratiche da non toccare
   const [stato, setStato] = useState<string | null>(null);
   const [esito, setEsito] = useState<{ pagamenti: number; compensi: number; nonTrovate: number; manuali: number } | null>(null);
@@ -46,9 +46,9 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
     const out = righe
       .filter((r) => r["Codice pratica"])
       .map((r) => leggiPagamentiNote(r["Codice pratica"]!, r["Annotazioni"], dataTS(r["Data apertura"]), oggi()))
-      .filter((e) => e.pagamenti.length || e.daVerificare.length || Object.keys(e.preventivi).length || e.problemi.length);
+      .filter((e) => e.pagamenti.length || e.scelte.length || Object.keys(e.preventivi).length || e.problemi.length);
     setEsiti(out);
-    setScelti(new Set());
+    setScelti(new Set(out.flatMap((e) => e.scelte.filter((x) => x.incluso).map((x) => x.chiave))));
     setSaltate(new Set());
     setEsito(null);
   };
@@ -81,7 +81,7 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
           codice: e.codice,
           compenso: prev > 0 ? prev : null,
           valoreTS: valori.get(e.codice) ?? null,
-          pagamenti: [...e.pagamenti, ...e.daVerificare.filter((p) => scelti.has(p.chiave))].map(({ chiave, sezione, tipo, importo, data, metodo, riga }) => ({
+          pagamenti: [...e.pagamenti, ...e.scelte.filter((p) => scelti.has(p.chiave))].map(({ chiave, sezione, tipo, importo, data, metodo, riga }) => ({
             chiave,
             sezione,
             tipo,
@@ -111,7 +111,8 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
     setInCorso(false);
   };
 
-  const verificare = esiti?.flatMap((e) => (saltate.has(e.codice) ? [] : e.daVerificare.map((p) => ({ e, p })))) ?? [];
+  const verificare = esiti?.flatMap((e) => (saltate.has(e.codice) ? [] : e.scelte.map((p) => ({ e, p })))) ?? [];
+  const scartate = verificare.filter((x) => !scelti.has(x.p.chiave)).length;
   const problemi = esiti?.filter((e) => e.problemi.length) ?? [];
   const riga = (p: PagamentoNota) => (
     <>
@@ -128,8 +129,9 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
       <p className="text-sm text-slate-600">
         In TeamSystem preventivi e acconti erano scritti in cima alle note della pratica («PREV 2500», «ACC 500 12.03.23 contanti»). Qui diventano pagamenti
         veri della pratica: il compenso è il preventivo scritto in cima (il campo «Valore» di TeamSystem non conta), ricorsi e penali restano voci separate. I
-        pagamenti scritti più avanti nel diario si confrontano con la parte in cima: se sono già lì si ignorano, se stanno dentro il preventivo si salvano,
-        altrimenti li decidi tu. Sono pagamenti storici: <b>nessun numero di ricevuta</b>. Si può ripetere senza creare doppioni.
+        pagamenti scritti più avanti nel diario si confrontano con la parte in cima: se sono già lì si ignorano, gli altri si salvano; i pochi casi dubbi li
+        decide il gestionale (con il motivo, modificabili). Sono pagamenti storici: <b>nessun numero di ricevuta</b>, correggibili o eliminabili dalla pratica.
+        Si può ripetere senza creare doppioni.
       </p>
       {!pronto && (
         <p className="text-sm text-slate-500">
@@ -165,12 +167,14 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
           )}
 
           {verificare.length > 0 && (
-            <details className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-sm" open>
+            <details className="rounded-lg border border-amber-200 bg-amber-50/50 p-3 text-sm">
               <summary className="cursor-pointer font-medium text-amber-900">
-                Da verificare: {verificare.length} pagamenti scritti più avanti nel diario che non si possono confrontare con il preventivo in cima (
-                {scelti.size} scelti)
+                Casi dubbi decisi in automatico: {verificare.length - scartate} salvati, {scartate} scartati (facoltativo: puoi cambiarli)
               </summary>
-              <p className="mt-1 text-xs text-amber-800">Spunta solo quelli che sono davvero incassi dello studio. Quelli non spuntati non vengono salvati.</p>
+              <p className="mt-1 text-xs text-amber-800">
+                Spuntato = viene salvato. Accanto a ogni riga il motivo della scelta. Dopo il salvataggio i pagamenti storici si possono comunque correggere o
+                eliminare dalla pratica.
+              </p>
               <div className="mt-2 flex gap-2 text-xs">
                 <button className="btn-ghost px-2 py-1" onClick={() => setScelti(new Set(verificare.map((x) => x.p.chiave)))}>
                   Spunta tutti
@@ -198,7 +202,7 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
                       />
                       <span>
                         <span className="font-medium">{nomi.get(e.codice) ?? `Pratica ${e.codice}`}</span> — {riga(p)}
-                        {p.motivo && <span className="ml-1 text-xs text-amber-800">({p.motivo})</span>}
+                        <span className="ml-1 text-xs text-amber-800">({p.motivo})</span>
                       </span>
                     </label>
                   </li>
@@ -209,9 +213,10 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
 
           {problemi.length > 0 && (
             <details className="rounded-lg border border-red-200 bg-red-50/40 p-3 text-sm">
-              <summary className="cursor-pointer font-medium text-red-800">Da controllare: {problemi.length} pratiche con qualcosa di strano</summary>
+              <summary className="cursor-pointer font-medium text-red-800">Da guardare con calma: {problemi.length} pratiche con qualcosa di insolito</summary>
               <p className="mt-1 text-xs text-red-700">
-                I pagamenti scritti in cima di queste pratiche vengono salvati comunque; spunta «salta» per non toccare una pratica (la sistemerai a mano).
+                I pagamenti di queste pratiche vengono salvati comunque: l&apos;elenco serve per ricontrollarle quando capita (o spunta «salta» per non toccarle
+                adesso).
               </p>
               <ul className="mt-2 max-h-96 space-y-2 overflow-auto">
                 {problemi.map((e) => (
@@ -269,7 +274,7 @@ export function PagamentiDalleNote({ sede, righe, modello, pronto }: { sede: str
 
           <div className="flex flex-wrap items-center gap-3">
             <button className="btn-primary" disabled={inCorso} onClick={salva}>
-              Salva i pagamenti ({(conti.pagamenti + scelti.size).toLocaleString("it-IT")})
+              Salva i pagamenti ({(conti.pagamenti + verificare.filter((x) => scelti.has(x.p.chiave)).length).toLocaleString("it-IT")})
             </button>
             {stato && <span className="text-sm text-brand-700">{stato}</span>}
           </div>
