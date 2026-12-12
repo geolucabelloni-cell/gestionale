@@ -7,7 +7,8 @@ import { richiediProfilo, type Profilo } from "@/lib/auth";
 import { cifra } from "@/lib/cifratura";
 import { oggiRoma, aggiungiGiorni } from "@/lib/tempo";
 import { apriCasellaSede, assegna, controllaPec, riprovaSmistamento } from "@/lib/pec/elabora";
-import { inviaAutomatici, inviaSollecito } from "@/lib/pec/solleciti";
+import { inviaAutomatici, inviaPecPratica, inviaSollecito } from "@/lib/pec/solleciti";
+import { adattaPec } from "@/lib/pec/modello";
 
 type Esito = { errore?: string; ok?: string } | null;
 const t = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
@@ -268,4 +269,80 @@ export async function attivaSollecito(id: string, attivo: boolean): Promise<Esit
   aggiorna();
   revalidatePath(`/clienti/${data[0].client_id}`);
   return { ok: attivo ? "Sollecito riattivato" : "Sollecito interrotto" };
+}
+
+// ---------------------------------------------------------------------
+// Scrivere una PEC dalla pratica, anche partendo da una già inviata
+// ---------------------------------------------------------------------
+/** PEC inviate dalla sede (per usarle come base), cercando per oggetto, destinatario o testo. */
+export async function cercaPecInviate(q: string) {
+  await richiediProfilo();
+  const supabase = await createClient();
+  let query = supabase
+    .from("pec_messaggi")
+    .select("id, oggetto, destinatari, data, clients(cognome, nome)")
+    .eq("direzione", "out")
+    .eq("tipo", "inviata")
+    .order("data", { ascending: false })
+    .limit(25);
+  const parola = q.trim().replace(/[%_,()"\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (parola) query = query.or(`oggetto.ilike."%${parola}%",testo.ilike."%${parola}%",destinatari.cs.{"${parola.toLowerCase()}"}`);
+  const { data } = await query;
+  return (data ?? []).map((m) => ({
+    id: m.id,
+    oggetto: m.oggetto ?? "(senza oggetto)",
+    destinatario: m.destinatari[0] ?? "",
+    data: m.data,
+    cliente: m.clients ? `${m.clients.cognome} ${m.clients.nome}` : null,
+  }));
+}
+
+/** Destinatario, oggetto e testo di una PEC inviata, adattati al cliente della pratica (nome, CF, tag). */
+export async function preparaDaPec(pecId: string, clientId: string) {
+  await richiediProfilo();
+  const supabase = await createClient();
+  const [{ data: m }, { data: nuovo }] = await Promise.all([
+    supabase.from("pec_messaggi").select("oggetto, testo, destinatari, clients(nome, cognome, codice_fiscale, tags)").eq("id", pecId).maybeSingle(),
+    supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle(),
+  ]);
+  if (!m || !nuovo) return { errore: "PEC o cliente non trovati" };
+  const oggetto = adattaPec(m.oggetto ?? "", m.clients, nuovo);
+  const testo = adattaPec(m.testo ?? "", m.clients, nuovo);
+  return {
+    destinatario: m.destinatari[0] ?? "",
+    oggetto: oggetto.testo,
+    testo: testo.testo,
+    sostituzioni: oggetto.sostituzioni + testo.sostituzioni,
+    daControllare: [...new Set([...oggetto.daControllare, ...testo.daControllare])],
+    stessoCliente: !!m.clients && m.clients.nome === nuovo.nome && m.clients.cognome === nuovo.cognome,
+  };
+}
+
+export async function inviaNuovaPec(_: Esito, f: FormData): Promise<Esito> {
+  const p = await richiediProfilo();
+  const supabase = await createClient();
+  const clientId = t(f, "client_id");
+  const destinatario = t(f, "destinatario").toLowerCase();
+  const oggetto = t(f, "oggetto");
+  const testo = String(f.get("testo") ?? "").trim();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(destinatario)) return { errore: "Indirizzo PEC del destinatario non valido" };
+  if (!oggetto || !testo) return { errore: "Oggetto e testo sono obbligatori" };
+  if (/\[(CODICE FISCALE|TAG)\]/.test(oggetto + testo)) return { errore: "Completa i dati tra parentesi quadre prima di inviare" };
+  // il cliente deve essere visibile all'utente (regole della sede)
+  const { data: cliente } = await supabase.from("clients").select("id, office_id").eq("id", clientId).maybeSingle();
+  if (!cliente) return { errore: "Cliente non trovato" };
+  const caseId = t(f, "case_id") || null;
+  const r = await inviaPecPratica(createAdminClient(), {
+    officeId: cliente.office_id,
+    clientId,
+    caseId,
+    destinatario,
+    oggetto,
+    testo,
+    allegati: f.getAll("allegati").map(String).filter(Boolean),
+    utente: p.id,
+  });
+  aggiorna();
+  revalidatePath(`/clienti/${clientId}`);
+  return r.ok ? { ok: r.ok } : { errore: r.errore };
 }

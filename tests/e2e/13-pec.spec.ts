@@ -311,3 +311,56 @@ test("nomi nell'oggetto: solo parole intere (via ≠ Silvia), e cognome raro anc
   expect(await assegnata("%AKRAM CHAFKOU%")).toBe(chafki);
   expect(await assegnata("%BRAHIMOU%")).toBe(solo);
 });
+
+test("scrivi PEC partendo da una già inviata per un altro cliente: dati adattati, invio, ricevute", async ({ page }) => {
+  const sede = await sedeDiProva();
+  const { data: vecchio } = await db
+    .from("clients")
+    .insert({ office_id: sede, nome: "Mahmoud", cognome: "Solimano", codice_fiscale: "SLMMMD90A01Z336X", tags: ["2770ss"] })
+    .select("id")
+    .single();
+  const { data: nuovo } = await db
+    .from("clients")
+    .insert({ office_id: sede, nome: "Fatima", cognome: "Zahrana", codice_fiscale: "ZHRFTM91B41Z330Y", tags: ["1520ss"] })
+    .select("id")
+    .single();
+  const { data: pratica } = await db.from("cases").insert({ client_id: nuovo!.id, office_id: sede, tipo: "Protezione internazionale" }).select("id").single();
+  await db.from("pec_messaggi").insert({
+    office_id: sede,
+    direzione: "out",
+    tipo: "inviata",
+    message_id: "modello-1@pec.test",
+    destinatari: ["commissione.milano@pec.interno.it"],
+    oggetto: "SOLLECITO ESITO AUDIZIONE -- SOLIMANO Mahmoud",
+    testo: "Il sig. Solimano Mahmoud, CF SLMMMD90A01Z336X (rif. 2770 SS), attende l'esito dell'audizione.",
+    client_id: vecchio!.id,
+    smistamento: "smistata",
+  });
+
+  await accedi(page);
+  await page.goto(`/clienti/${nuovo!.id}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await page.getByRole("button", { name: "Scrivi PEC" }).click();
+  await page.getByLabel("Parti da una PEC già inviata (facoltativo)").fill("audizione");
+  await page
+    .getByRole("list", { name: "PEC inviate" })
+    .getByRole("button", { name: /SOLLECITO ESITO AUDIZIONE -- SOLIMANO Mahmoud/ })
+    .click();
+  await expect(page.getByText(/Copiata e adattata a questo cliente \(\d+ sostituzioni\)/)).toBeVisible();
+  await expect(page.locator("input[name=oggetto]")).toHaveValue("SOLLECITO ESITO AUDIZIONE -- ZAHRANA Fatima");
+  await expect(page.locator("input[name=destinatario]")).toHaveValue("commissione.milano@pec.interno.it");
+  await expect(page.locator("textarea[name=testo]")).toHaveValue("Il sig. Zahrana Fatima, CF ZHRFTM91B41Z330Y (rif. 1520SS), attende l'esito dell'audizione.");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Invia PEC" }).click();
+  await expect(page.getByRole("button", { name: "Scrivi PEC" })).toBeVisible({ timeout: 30_000 });
+
+  const { data: inviata } = await db.from("pec_messaggi").select("oggetto, case_id, destinatari").eq("client_id", nuovo!.id).eq("tipo", "inviata").single();
+  expect(inviata).toEqual({ oggetto: "SOLLECITO ESITO AUDIZIONE -- ZAHRANA Fatima", case_id: pratica!.id, destinatari: ["commissione.milano@pec.interno.it"] });
+  expect((await db.from("client_notes").select("testo").eq("client_id", nuovo!.id).like("testo", "[PEC inviata a%").single()).data!.testo).toContain(
+    "ZAHRANA Fatima",
+  );
+  await controlla(page);
+  await attendi(
+    async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Consegna - %").maybeSingle()).data,
+    "ricevuta di consegna della nuova PEC",
+  );
+});

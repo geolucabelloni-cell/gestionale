@@ -105,3 +105,56 @@ export function inviaAutomatici(admin: Db, officeId: string, mittente: string | 
     return inviati;
   };
 }
+
+/**
+ * PEC scritta dall'operatore nella pratica (anche partendo da una già inviata): invio dalla casella della sede,
+ * registrazione come «inviata» collegata a cliente e pratica (le ricevute si collegheranno da sole), nota nel diario.
+ */
+export async function inviaPecPratica(
+  admin: Db,
+  m: { officeId: string; clientId: string; caseId: string | null; destinatario: string; oggetto: string; testo: string; allegati: string[]; utente: string },
+) {
+  const aperta = await apriCasellaSede(admin, m.officeId);
+  if (!aperta) return { errore: "Casella PEC della sede non configurata (Impostazioni → PEC)" };
+  try {
+    const { data: docs } = m.allegati.length
+      ? await admin.from("documents").select("id, nome, mime_type, storage_path").in("id", m.allegati).eq("client_id", m.clientId).is("eliminato_at", null)
+      : { data: [] as { id: string; nome: string; mime_type: string | null; storage_path: string }[] };
+    const allegati: { nome: string; mime: string; contenuto: Buffer }[] = [];
+    for (const d of docs ?? []) {
+      const { data: file, error } = await admin.storage.from(BUCKET).download(d.storage_path);
+      if (error || !file) return { errore: `Allegato non disponibile: ${d.nome}` };
+      allegati.push({ nome: d.nome, mime: d.mime_type ?? "application/octet-stream", contenuto: Buffer.from(await file.arrayBuffer()) });
+    }
+    const messageId = await aperta.casella.invia({ a: m.destinatario, oggetto: m.oggetto, testo: m.testo, allegati });
+    await admin.from("pec_messaggi").insert({
+      office_id: m.officeId,
+      direzione: "out",
+      tipo: "inviata",
+      message_id: messageId,
+      mittente: aperta.indirizzo,
+      destinatari: [m.destinatario],
+      oggetto: m.oggetto,
+      testo: m.testo,
+      data: new Date().toISOString(),
+      allegati: allegati.map((a) => ({ nome: a.nome, mime: a.mime, dimensione: a.contenuto.length })) as unknown as NonNullable<Json>,
+      client_id: m.clientId,
+      case_id: m.caseId,
+      smistamento: "automatica",
+    });
+    await admin.from("client_notes").insert({
+      office_id: m.officeId,
+      client_id: m.clientId,
+      case_id: m.caseId,
+      numero: 0,
+      testo: `[PEC inviata a ${m.destinatario}] ${m.oggetto}${allegati.length ? `\nAllegati: ${allegati.map((a) => a.nome).join(", ")}` : ""}`,
+      origine: "sistema",
+      author_id: m.utente,
+    });
+    return { ok: `PEC inviata a ${m.destinatario}` };
+  } catch (e) {
+    return { errore: "Invio non riuscito: " + (e instanceof Error ? e.message : String(e)) };
+  } finally {
+    await aperta.casella.chiudi();
+  }
+}

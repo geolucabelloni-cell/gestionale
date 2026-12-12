@@ -4,6 +4,7 @@ import { oggiRoma } from "@/lib/tempo";
 import { SELECT_PEC, statiConsegna, TIPI_RICEVUTA } from "@/lib/pec/vista";
 import { ElencoPec } from "./elenco";
 import { AzioniSollecito, FormSollecito } from "./azioni";
+import { ScriviPec } from "./scrivi-pec";
 
 /** Sezione «PEC» di una pratica (o di «Generale»): messaggi, stato delle consegne, solleciti periodici. */
 export async function PecPratica({
@@ -53,6 +54,7 @@ export async function PecPratica({
 
   return (
     <div className="space-y-5">
+      <ScriviPec clientId={cliente.id} caseId={caseId} documenti={documenti} />
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-semibold">Solleciti periodici</h3>
