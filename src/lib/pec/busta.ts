@@ -20,7 +20,15 @@ export type TipoPec =
   | "rilevazione-virus"
   | "altro";
 
-export const RICEVUTE: TipoPec[] = ["accettazione", "non-accettazione", "presa-in-carico", "avvenuta-consegna", "errore-consegna", "preavviso-errore-consegna", "rilevazione-virus"];
+export const RICEVUTE: TipoPec[] = [
+  "accettazione",
+  "non-accettazione",
+  "presa-in-carico",
+  "avvenuta-consegna",
+  "errore-consegna",
+  "preavviso-errore-consegna",
+  "rilevazione-virus",
+];
 export const RICEVUTE_ERRORE: TipoPec[] = ["non-accettazione", "errore-consegna", "preavviso-errore-consegna", "rilevazione-virus"];
 
 export type AllegatoPec = { nome: string; mime: string; contenuto: Buffer };
@@ -47,7 +55,12 @@ const intestazione = (m: ParsedMail, nome: string) => {
 
 /** Toglie dall'oggetto delle buste e delle ricevute il prefisso del gestore (es. «POSTA CERTIFICATA: », «CONSEGNA: »). */
 export function oggettoOriginale(oggetto: string) {
-  return oggetto.replace(/^(POSTA CERTIFICATA|ANOMALIA MESSAGGIO|ACCETTAZIONE|NON ACCETTAZIONE|PRESA IN CARICO|CONSEGNA|AVVENUTA CONSEGNA|ERRORE CONSEGNA|AVVISO DI MANCATA CONSEGNA|PREAVVISO DI MANCATA CONSEGNA|AVVISO DI NON ACCETTAZIONE)\s*:\s*/i, "").trim();
+  return oggetto
+    .replace(
+      /^(POSTA CERTIFICATA|ANOMALIA MESSAGGIO|ACCETTAZIONE|NON ACCETTAZIONE|PRESA IN CARICO|CONSEGNA|AVVENUTA CONSEGNA|ERRORE CONSEGNA|AVVISO DI MANCATA CONSEGNA|PREAVVISO DI MANCATA CONSEGNA|AVVISO DI NON ACCETTAZIONE)\s*:\s*/i,
+      "",
+    )
+    .trim();
 }
 
 function daDaticert(xml: string, tag: string) {
@@ -67,7 +80,11 @@ export function estraiPostacert(raw: Buffer): Buffer | null {
     if (fineIntestazioni < 0) return null;
     const intestazioni = blocco.slice(0, fineIntestazioni).replace(/\r?\n[ \t]+/g, " ");
     const corpo = blocco.slice(fineIntestazioni).replace(/^\r?\n\r?\n/, "");
-    const tipo = intestazioni.match(/^content-type:\s*([^;\r\n]+)/im)?.[1].trim().toLowerCase() ?? "text/plain";
+    const tipo =
+      intestazioni
+        .match(/^content-type:\s*([^;\r\n]+)/im)?.[1]
+        .trim()
+        .toLowerCase() ?? "text/plain";
     if (tipo === "message/rfc822") {
       const codifica = intestazioni.match(/^content-transfer-encoding:\s*(\S+)/im)?.[1].toLowerCase();
       return codifica === "base64" ? Buffer.from(corpo.replace(/\s+/g, ""), "base64").toString("latin1") : corpo;
@@ -105,7 +122,9 @@ export async function leggiMessaggio(raw: Buffer, inviata = false): Promise<Mess
       oggetto: busta.subject ?? "",
       testo: (busta.text ?? "").slice(0, 20000),
       data: busta.date ?? new Date(),
-      allegati: allegati.filter((a) => !TECNICI.has((a.filename ?? "").toLowerCase())).map((a) => ({ nome: a.filename ?? "allegato", mime: a.contentType, contenuto: a.content })),
+      allegati: allegati
+        .filter((a) => !TECNICI.has((a.filename ?? "").toLowerCase()))
+        .map((a) => ({ nome: a.filename ?? "allegato", mime: a.contentType, contenuto: a.content })),
     };
   }
 
@@ -124,7 +143,8 @@ export async function leggiMessaggio(raw: Buffer, inviata = false): Promise<Mess
   }
 
   // posta certificata: il contenuto vero è nel postacert.eml
-  const postacert = allegati.find((a) => (a.filename ?? "").toLowerCase() === "postacert.eml" || a.contentType === "message/rfc822")?.content ?? estraiPostacert(raw);
+  const postacert =
+    allegati.find((a) => (a.filename ?? "").toLowerCase() === "postacert.eml" || a.contentType === "message/rfc822")?.content ?? estraiPostacert(raw);
   if (postacert) {
     const interno = await simpleParser(postacert);
     return {
@@ -136,7 +156,9 @@ export async function leggiMessaggio(raw: Buffer, inviata = false): Promise<Mess
       oggetto: interno.subject ?? oggettoOriginale(busta.subject ?? ""),
       testo: (interno.text ?? "").slice(0, 20000),
       data: interno.date ?? busta.date ?? new Date(),
-      allegati: (interno.attachments ?? []).filter((a) => !TECNICI.has((a.filename ?? "").toLowerCase())).map((a) => ({ nome: a.filename ?? "allegato", mime: a.contentType, contenuto: a.content })),
+      allegati: (interno.attachments ?? [])
+        .filter((a) => !TECNICI.has((a.filename ?? "").toLowerCase()))
+        .map((a) => ({ nome: a.filename ?? "allegato", mime: a.contentType, contenuto: a.content })),
     };
   }
 
@@ -150,7 +172,9 @@ export async function leggiMessaggio(raw: Buffer, inviata = false): Promise<Mess
     oggetto: busta.subject ?? "",
     testo: (busta.text ?? "").slice(0, 20000),
     data: busta.date ?? new Date(),
-    allegati: allegati.filter((a) => !TECNICI.has((a.filename ?? "").toLowerCase())).map((a) => ({ nome: a.filename ?? "allegato", mime: a.contentType, contenuto: a.content })),
+    allegati: allegati
+      .filter((a) => !TECNICI.has((a.filename ?? "").toLowerCase()))
+      .map((a) => ({ nome: a.filename ?? "allegato", mime: a.contentType, contenuto: a.content })),
   };
 }
 

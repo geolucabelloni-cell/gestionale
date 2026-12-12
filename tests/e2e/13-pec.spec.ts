@@ -99,7 +99,7 @@ test("casella PEC: collegamento, PEC assegnata da sola alla pratica, smistamento
   expect(doc!.case_id).toBe(pratica!.id);
   // come in TeamSystem: PEC / giorno, con il messaggio originale firmato accanto agli allegati
   expect(await cartellaDi(cliente, "convocazione.pdf")).toBe(oggiCartella());
-  expect(await cartellaDi(cliente, "PEC ricevuta - Convocazione ZAHRANI Fatima%")).toBe(oggiCartella());
+  expect(await cartellaDi(cliente, "Convocazione_ZAHRANI_Fatima%.pdf")).toBe(oggiCartella());
   const { data: nota } = await db.from("client_notes").select("testo, case_id").eq("client_id", cliente).like("testo", "[PEC ricevuta da%").single();
   expect(nota!.case_id).toBe(pratica!.id);
   expect((await db.from("tasks").select("id").eq("client_id", cliente).eq("origine", "pec")).data!.length).toBe(1);
@@ -165,11 +165,12 @@ test("sollecito: programmato, inviato con conferma, ricevute collegate, si ferma
   // le ricevute arrivano: consegna archiviata tra i documenti della pratica
   await controlla(page);
   await attendi(
-    async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Consegna - %").maybeSingle()).data,
+    async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "CONSEGNA\\_%").maybeSingle()).data,
     "ricevuta di consegna archiviata",
   );
   // messaggio inviato, accettazione e consegna nella stessa cartella del giorno
-  for (const nome of ["PEC inviata - SOLLECITO%", "Accettazione - %", "Consegna - %"]) expect(await cartellaDi(cliente, nome), nome).toBe(oggiCartella());
+  for (const nome of ["SOLLECITO%.pdf", "ACCETTAZIONE\\_SOLLECITO%.pdf", "CONSEGNA\\_SOLLECITO%.pdf"])
+    expect(await cartellaDi(cliente, nome), nome).toBe(oggiCartella());
   await page.goto(`/clienti/${cliente}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
   await expect(page.getByText("Consegnata", { exact: true })).toBeVisible();
   await expect(page.getByText(/\[PEC inviata a/)).toBeHidden(); // la nota è nel diario, non qui
@@ -219,7 +220,7 @@ test("PEC non consegnata: attività per l'operatore; tag dalla firma delle PEC i
     async () => (await db.from("tasks").select("id").eq("client_id", cliente).like("titolo", "PEC non consegnata%").maybeSingle()).data,
     "attività per PEC non consegnata",
   );
-  expect(await cartellaDi(cliente, "Mancata consegna - %")).toBe(oggiCartella());
+  expect(await cartellaDi(cliente, "MANCATA\\_CONSEGNA\\_%.pdf")).toBe(oggiCartella());
   const { data: cli } = await db.from("clients").select("tags").eq("id", cliente).single();
   expect(cli!.tags).toContain("4821ss");
   await page.goto("/pec?vista=inviate");
@@ -248,7 +249,7 @@ test("PEC arrivata prima dell'importazione dei clienti: «Riprova l'abbinamento 
   await expect(page.getByText("Nessuna PEC da smistare. 🎉")).toBeVisible();
   const { data: pec } = await db.from("pec_messaggi").select("client_id, case_id, smistamento").eq("oggetto", "Convocazione OUEDRAOGO Salif").single();
   expect(pec).toEqual({ client_id: cliente, case_id: pratica!.id, smistamento: "automatica" });
-  expect(await cartellaDi(cliente, "PEC ricevuta - Convocazione OUEDRAOGO Salif%")).toBe(oggiCartella());
+  expect(await cartellaDi(cliente, "Convocazione_OUEDRAOGO_Salif%.pdf")).toBe(oggiCartella());
 });
 
 test("casella collegata nella sede sbagliata: «Sposta» la porta nella sede dei clienti e riabbina le PEC", async ({ page }) => {
@@ -361,16 +362,24 @@ test("scrivi PEC partendo da una già inviata per un altro cliente: dati adattat
   );
   // il messaggio inviato è subito tra i documenti della pratica (cartella «PEC / giorno»), con gli allegati dentro
   const inviataDoc = async () =>
-    (await db.from("documents").select("id, mime_type, folder_id").eq("case_id", pratica!.id).like("nome", "PEC inviata - %")).data ?? [];
+    (await db.from("documents").select("id, mime_type, folder_id").eq("case_id", pratica!.id).eq("nome", "SOLLECITO_ESITO_AUDIZIONE_ZAHRANA_Fatima.pdf"))
+      .data ?? [];
   expect(await inviataDoc()).toHaveLength(1);
-  expect((await inviataDoc())[0].mime_type).toBe("message/rfc822");
+  expect((await inviataDoc())[0].mime_type).toBe("application/pdf");
+  expect(await cartellaDi(nuovo!.id, "SOLLECITO_ESITO_AUDIZIONE_ZAHRANA_Fatima.pdf")).toBe(oggiCartella());
   await controlla(page);
   await attendi(
-    async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Consegna - %").maybeSingle()).data,
+    async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "CONSEGNA\\_%").maybeSingle()).data,
     "ricevuta di consegna della nuova PEC",
   );
   // la copia della posta inviata letta dalla casella non crea un doppione
   expect(await inviataDoc()).toHaveLength(1);
+  // le ricevute in PDF hanno lo stesso nome dell'invio: in «Scrivi PEC» si ritrovano insieme
+  await page.goto(`/clienti/${nuovo!.id}?tab=pratiche&pratica=${pratica!.id}&sez=pec`);
+  await page.getByRole("button", { name: "Scrivi PEC" }).click();
+  const salvate = page.getByRole("list", { name: "PEC salvate" });
+  await expect(salvate.getByRole("listitem").first()).toContainText("SOLLECITO_ESITO_AUDIZIONE_ZAHRANA_Fatima.pdf");
+  await expect(salvate.getByRole("listitem").first()).toContainText("ricevute: accettazione, consegna");
 });
 
 test("scrivi PEC partendo da una PEC salvata nella pratica (.eml) o da un PDF caricato", async ({ page }) => {

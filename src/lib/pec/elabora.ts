@@ -7,7 +7,8 @@ import { decifra } from "@/lib/cifratura";
 import { aiDisponibile, analizzaPec, type CandidatoPec } from "@/lib/ai/claude";
 import { oggiRoma } from "@/lib/tempo";
 import { STATI_PRATICA } from "@/lib/format";
-import { CARTELLA_PEC, nomeCartellaData, nomeFilePec } from "@/lib/cartelle-pec";
+import { CARTELLA_PEC, nomeCartellaData } from "@/lib/cartelle-pec";
+import { nomePdfPec, pdfPec } from "./pdf-pec";
 import { chiaveNome } from "@/lib/teamsystem";
 import { apriCasella, type Casella, type Cartella } from "./casella";
 import { indizi, leggiMessaggio, RICEVUTE, RICEVUTE_ERRORE, type MessaggioPec, type TipoPec } from "./busta";
@@ -169,9 +170,15 @@ async function archiviaRicevuta(admin: Db, ric: Riga) {
   if (!ric.client_id) return;
   // nella cartella del giorno della PEC inviata, insieme al messaggio
   const { data: inviato } = ric.riferimento
-    ? await admin.from("pec_messaggi").select("data").eq("office_id", ric.office_id).eq("message_id", ric.riferimento).eq("tipo", "inviata").maybeSingle()
+    ? await admin
+        .from("pec_messaggi")
+        .select("data, oggetto")
+        .eq("office_id", ric.office_id)
+        .eq("message_id", ric.riferimento)
+        .eq("tipo", "inviata")
+        .maybeSingle()
     : { data: null };
-  await archiviaOriginale(admin, ric, ric.client_id, ric.case_id, NOMI_RICEVUTE[ric.tipo] ?? "Ricevuta", inviato?.data ?? ric.data);
+  await archiviaOriginale(admin, ric, ric.client_id, ric.case_id, NOMI_RICEVUTE[ric.tipo] ?? "Ricevuta", inviato?.data ?? ric.data, inviato?.oggetto);
   if ((RICEVUTE_ERRORE as string[]).includes(ric.tipo)) {
     await admin.from("tasks").insert({
       office_id: ric.office_id,
@@ -417,18 +424,16 @@ export async function assegna(
 
   // cosa fare (solo PEC ricevute)
   if (rec.direzione === "in" && opz.azione) {
-    await admin
-      .from("tasks")
-      .insert({
-        office_id: rec.office_id,
-        client_id: clientId,
-        case_id: caseId,
-        titolo: opz.azione.slice(0, 200),
-        descrizione: `Da PEC: ${rec.oggetto ?? ""}`,
-        scadenza: opz.scadenza ?? null,
-        priorita: "alta",
-        origine: "pec",
-      });
+    await admin.from("tasks").insert({
+      office_id: rec.office_id,
+      client_id: clientId,
+      case_id: caseId,
+      titolo: opz.azione.slice(0, 200),
+      descrizione: `Da PEC: ${rec.oggetto ?? ""}`,
+      scadenza: opz.scadenza ?? null,
+      priorita: "alta",
+      origine: "pec",
+    });
   }
 
   // tag dello studio scritti nella firma delle PEC inviate → etichette del cliente
@@ -451,18 +456,16 @@ export async function assegna(
       .ilike("destinatario", rec.mittente)
       .select("id");
     if (fermati?.length)
-      await admin
-        .from("tasks")
-        .insert({
-          office_id: rec.office_id,
-          client_id: clientId,
-          case_id: caseId,
-          titolo: `Risposta alla PEC di sollecito: verificare`,
-          descrizione: rec.oggetto ?? null,
-          priorita: "alta",
-          scadenza: oggiRoma(),
-          origine: "pec",
-        });
+      await admin.from("tasks").insert({
+        office_id: rec.office_id,
+        client_id: clientId,
+        case_id: caseId,
+        titolo: `Risposta alla PEC di sollecito: verificare`,
+        descrizione: rec.oggetto ?? null,
+        priorita: "alta",
+        scadenza: oggiRoma(),
+        origine: "pec",
+      });
   }
 
   // ricevute già arrivate per questo invio
@@ -525,14 +528,47 @@ export async function salvaDocumento(
   });
 }
 
-/** Il messaggio originale (.eml, con la firma del gestore: vale come prova) tra i documenti del cliente. */
-async function archiviaOriginale(admin: Db, rec: Riga, clientId: string, caseId: string | null, prefisso: string, data = rec.data) {
+/** Titolo e prefisso del nome del PDF (schema dello studio: «ACCETTAZIONE_<oggetto>.pdf», «CONSEGNA_<oggetto>.pdf»). */
+const STAMPA: Record<string, { titolo: string; prefisso: string }> = {
+  "PEC inviata": { titolo: "Messaggio di posta certificata inviato", prefisso: "" },
+  "PEC ricevuta": { titolo: "Messaggio di posta certificata ricevuto", prefisso: "" },
+  Accettazione: { titolo: "Ricevuta di accettazione", prefisso: "ACCETTAZIONE" },
+  "Mancata accettazione": { titolo: "Ricevuta di mancata accettazione", prefisso: "NON_ACCETTAZIONE" },
+  "Presa in carico": { titolo: "Ricevuta di presa in carico", prefisso: "PRESA_IN_CARICO" },
+  Consegna: { titolo: "Ricevuta di avvenuta consegna", prefisso: "CONSEGNA" },
+  "Mancata consegna": { titolo: "Avviso di mancata consegna", prefisso: "MANCATA_CONSEGNA" },
+  "Preavviso mancata consegna": { titolo: "Preavviso di mancata consegna", prefisso: "PREAVVISO_MANCATA_CONSEGNA" },
+  "Virus rilevato": { titolo: "Avviso di rilevazione virus", prefisso: "VIRUS" },
+};
+
+/**
+ * La PEC (o la ricevuta) tra i documenti del cliente come PDF, con lo stesso nome usato dallo studio;
+ * il messaggio originale .eml (con la firma del gestore: vale come prova) resta nella sezione PEC.
+ */
+async function archiviaOriginale(
+  admin: Db,
+  rec: Riga,
+  clientId: string,
+  caseId: string | null,
+  prefisso: string,
+  data = rec.data,
+  oggettoInvio?: string | null,
+) {
+  const stampa = STAMPA[prefisso] ?? { titolo: prefisso, prefisso: prefisso.toUpperCase().replace(/\s+/g, "_") };
+  const pdf = await pdfPec({
+    titolo: stampa.titolo,
+    mittente: rec.mittente,
+    destinatari: rec.destinatari,
+    data: rec.data,
+    oggetto: rec.oggetto,
+    allegati: ((rec.allegati as { nome: string }[] | null) ?? []).map((a) => a.nome),
+    testo: rec.testo ?? "",
+  });
+  // la ricevuta prende il nome della PEC inviata, così si ritrovano insieme
+  await salvaDocumento(admin, rec.office_id, clientId, caseId, nomePdfPec(oggettoInvio ?? rec.oggetto, stampa.prefisso), pdf, "application/pdf", data);
   if (!rec.storage_path) return null;
   const { data: file } = await admin.storage.from(BUCKET_PEC).download(rec.storage_path);
-  if (!file) return null;
-  const raw = Buffer.from(await file.arrayBuffer());
-  await salvaDocumento(admin, rec.office_id, clientId, caseId, nomeFilePec(prefisso, rec.oggetto), raw, "message/rfc822", data);
-  return raw;
+  return file ? Buffer.from(await file.arrayBuffer()) : null;
 }
 
 /**
@@ -545,7 +581,7 @@ export async function archiviaInviata(admin: Db, rec: Riga, raw: Buffer) {
   const up = await admin.storage.from(BUCKET_PEC).upload(percorso, raw, { contentType: "message/rfc822" });
   if (up.error) throw new Error(up.error.message);
   await admin.from("pec_messaggi").update({ storage_path: percorso }).eq("id", rec.id);
-  await salvaDocumento(admin, rec.office_id, rec.client_id, rec.case_id, nomeFilePec("PEC inviata", rec.oggetto), raw, "message/rfc822", rec.data);
+  await archiviaOriginale(admin, { ...rec, storage_path: percorso }, rec.client_id, rec.case_id, "PEC inviata");
 }
 
 export type { TipoPec };
