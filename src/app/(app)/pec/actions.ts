@@ -152,19 +152,42 @@ export async function spostaCasellaPec(daSede: string, aSede: string): Promise<E
   if (!da?.pec_indirizzo) return { errore: "Questa sede non ha una casella PEC collegata" };
   if (!a) return { errore: "Sede non trovata" };
   if (a.pec_indirizzo) return { errore: `La sede ${a.nome} ha già la casella ${a.pec_indirizzo}` };
-  const { data: segreti } = await admin.from("office_secrets").select("pec_password_cifrata, pec_uid_arrivo, pec_uid_inviate, pec_uidvalidity").eq("office_id", daSede).maybeSingle();
+  const { data: segreti } = await admin
+    .from("office_secrets")
+    .select("pec_password_cifrata, pec_uid_arrivo, pec_uid_inviate, pec_uidvalidity")
+    .eq("office_id", daSede)
+    .maybeSingle();
 
   await admin
     .from("offices")
-    .update({ pec_indirizzo: da.pec_indirizzo, pec_imap_host: da.pec_imap_host, pec_smtp_host: da.pec_smtp_host, pec_leggi_dal: da.pec_leggi_dal, pec_ultimo_controllo: da.pec_ultimo_controllo, pec_errore: null })
+    .update({
+      pec_indirizzo: da.pec_indirizzo,
+      pec_imap_host: da.pec_imap_host,
+      pec_smtp_host: da.pec_smtp_host,
+      pec_leggi_dal: da.pec_leggi_dal,
+      pec_ultimo_controllo: da.pec_ultimo_controllo,
+      pec_errore: null,
+    })
     .eq("id", aSede);
   const { error: e1 } = await admin.from("office_secrets").upsert({ office_id: aSede, ...(segreti ?? {}) }, { onConflict: "office_id" });
   if (e1) return { errore: e1.message };
   await admin.from("offices").update({ pec_indirizzo: null, pec_ultimo_controllo: null, pec_errore: null }).eq("id", daSede);
-  await admin.from("office_secrets").update({ pec_password_cifrata: null, pec_uid_arrivo: 0, pec_uid_inviate: 0, pec_uidvalidity: null }).eq("office_id", daSede);
+  await admin
+    .from("office_secrets")
+    .update({ pec_password_cifrata: null, pec_uid_arrivo: 0, pec_uid_inviate: 0, pec_uidvalidity: null })
+    .eq("office_id", daSede);
   // le PEC non ancora collegate a un cliente seguono la casella (ricevute comprese)
   const { count } = await admin.from("pec_messaggi").update({ office_id: aSede }, { count: "exact" }).eq("office_id", daSede).is("client_id", null);
-  await admin.from("audit_log").insert({ azione: "sposta_casella_pec", entita: "offices", entita_id: aSede, office_id: aSede, user_id: p.id, dettagli: { da: daSede, indirizzo: da.pec_indirizzo, pec: count } });
+  await admin
+    .from("audit_log")
+    .insert({
+      azione: "sposta_casella_pec",
+      entita: "offices",
+      entita_id: aSede,
+      office_id: aSede,
+      user_id: p.id,
+      dettagli: { da: daSede, indirizzo: da.pec_indirizzo, pec: count },
+    });
   const r = await riprovaSmistamento(admin, aSede);
   revalidatePath("/impostazioni");
   aggiorna();
@@ -290,7 +313,12 @@ export async function cercaPecInviate(q: string) {
     .eq("tipo", "inviata")
     .order("data", { ascending: false })
     .limit(25);
-  const parola = q.trim().replace(/[%_,()"\\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const parola = q
+    .trim()
+    .replace(/[%_,()"\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
   if (parola) query = query.or(`oggetto.ilike."%${parola}%",testo.ilike."%${parola}%",destinatari.cs.{"${parola.toLowerCase()}"}`);
   const { data } = await query;
   return (data ?? []).map((m) => ({
@@ -379,7 +407,11 @@ function adatta(m: { destinatario: string | null; oggetto: string; testo: string
   const t = adattaPec(m.testo, stesso ? null : da, a);
   const controlla = [...new Set([...o.daControllare, ...t.daControllare])];
   const avviso =
-    (stesso ? "Copiata dalla PEC dello stesso cliente." : da ? `Copiata e adattata a questo cliente (${o.sostituzioni + t.sostituzioni} sostituzioni).` : "Copiata dal file: controlla nomi e dati del cliente.") +
+    (stesso
+      ? "Copiata dalla PEC dello stesso cliente."
+      : da
+        ? `Copiata e adattata a questo cliente (${o.sostituzioni + t.sostituzioni} sostituzioni).`
+        : "Copiata dal file: controlla nomi e dati del cliente.") +
     extra +
     (controlla.length ? ` Controlla: ${controlla.join(", ")}.` : "");
   return { destinatario: m.destinatario ?? "", oggetto: o.testo, testo: t.testo, avviso };
@@ -389,17 +421,35 @@ function adatta(m: { destinatario: string | null; oggetto: string; testo: string
 export async function documentiPecCliente(clientId: string) {
   await richiediProfilo();
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("documents")
-    .select("id, nome, mime_type, created_at, folders(nome)")
-    .eq("client_id", clientId)
-    .order("created_at", { ascending: false })
-    .limit(500);
-  return (data ?? [])
-    .filter((d) => /\.(eml|pdf)$/i.test(d.nome) || d.mime_type === "message/rfc822" || d.mime_type === "application/pdf")
-    .filter((d) => isDocumentoPec(d.nome) || /pec/i.test((d.folders as { nome: string } | null)?.nome ?? "") || /\.eml$/i.test(d.nome))
-    .slice(0, 100)
-    .map((d) => ({ id: d.id, nome: d.nome, data: d.created_at }));
+  const [{ data }, { data: cartelle }] = await Promise.all([
+    supabase
+      .from("documents")
+      .select("id, nome, mime_type, created_at, folder_id")
+      .eq("client_id", clientId)
+      .order("created_at", { ascending: false })
+      .limit(1000),
+    supabase.from("folders").select("id, nome, parent_id").eq("client_id", clientId),
+  ]);
+  // percorso completo della cartella (es. «PEC / 10DIC26»): conta anche se il file sta in una sottocartella di «PEC»
+  const perId = new Map((cartelle ?? []).map((c) => [c.id, c]));
+  const percorso = (id: string | null) => {
+    const parti: string[] = [];
+    for (let c = id ? perId.get(id) : undefined, n = 0; c && n < 10; c = c.parent_id ? perId.get(c.parent_id) : undefined, n++) parti.unshift(c.nome);
+    return parti.join(" / ");
+  };
+  const ricevuta = (nome: string) => /(^|[_\s.-])(accettazione|consegna|avvenuta|mancata)([_\s.-]|$)|^ricevuta/i.test(nome);
+  return (
+    (data ?? [])
+      .filter((d) => /\.(eml|pdf)$/i.test(d.nome) || d.mime_type === "message/rfc822" || d.mime_type === "application/pdf")
+      .map((d) => {
+        const cartella = percorso(d.folder_id);
+        const pec = /\.eml$/i.test(d.nome) || isDocumentoPec(d.nome) || /(^|\/\s*)pec\b/i.test(cartella);
+        return { id: d.id, nome: d.nome, data: d.created_at, cartella, pec, ricevuta: ricevuta(d.nome) };
+      })
+      // prima le PEC vere, poi gli altri PDF, in fondo le ricevute (accettazione/consegna)
+      .sort((x, y) => Number(y.pec && !y.ricevuta) - Number(x.pec && !x.ricevuta) || Number(x.ricevuta) - Number(y.ricevuta) || y.data.localeCompare(x.data))
+      .slice(0, 300)
+  );
 }
 
 /** Modello da un documento salvato (PEC .eml o PDF) di questo o di un altro cliente. */
@@ -407,7 +457,11 @@ export async function modelloDaDocumento(documentId: string, clientId: string): 
   await richiediProfilo();
   const supabase = await createClient();
   const [{ data: doc }, { data: nuovo }] = await Promise.all([
-    supabase.from("documents").select("nome, mime_type, storage_path, office_id, clients(nome, cognome, codice_fiscale, tags)").eq("id", documentId).maybeSingle(),
+    supabase
+      .from("documents")
+      .select("nome, mime_type, storage_path, office_id, clients(nome, cognome, codice_fiscale, tags)")
+      .eq("id", documentId)
+      .maybeSingle(),
     supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle(),
   ]);
   if (!doc || !nuovo) return { errore: "Documento o cliente non trovati" };
@@ -419,7 +473,12 @@ export async function modelloDaDocumento(documentId: string, clientId: string): 
     // PEC inviata dallo studio: si riscrive allo stesso destinatario; PEC ricevuta: si risponde a chi l'ha mandata
     const { data: sede } = await createAdminClient().from("offices").select("pec_indirizzo").eq("id", doc.office_id).single();
     const nostra = !!sede?.pec_indirizzo && m.mittente?.toLowerCase() === sede.pec_indirizzo.toLowerCase();
-    return adatta({ destinatario: nostra ? (m.destinatari[0] ?? null) : m.mittente, oggetto: m.oggetto, testo: m.testo }, doc.clients, nuovo, nostra ? "" : " È una PEC ricevuta: il destinatario è chi l'ha mandata.");
+    return adatta(
+      { destinatario: nostra ? (m.destinatari[0] ?? null) : m.mittente, oggetto: m.oggetto, testo: m.testo },
+      doc.clients,
+      nuovo,
+      nostra ? "" : " È una PEC ricevuta: il destinatario è chi l'ha mandata.",
+    );
   }
   if (/\.pdf$/i.test(doc.nome) || doc.mime_type === "application/pdf") {
     const m = await pecDaPdf(dati);

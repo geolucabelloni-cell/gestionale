@@ -24,6 +24,7 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
   const [versione, setVersione] = useState(0); // per ricaricare i campi dopo «parti da»
   const [fonte, setFonte] = useState<Fonte>("documenti");
   const [docPec, setDocPec] = useState<DocPec[] | null>(null);
+  const [filtroDoc, setFiltroDoc] = useState("");
   const [lettura, avvia] = useTransition();
   const router = useRouter();
   const [stato, azione, inCorso] = useActionState(async (prec: { errore?: string; ok?: string } | null, fd: FormData) => {
@@ -44,6 +45,12 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
   useEffect(() => {
     if (aperto && docPec === null) avvia(async () => setDocPec(await documentiPecCliente(clientId)));
   }, [aperto, docPec, clientId]);
+
+  const documentiVisibili = (docPec ?? []).filter((d) => {
+    const parole = filtroDoc.toLowerCase().split(/\s+/).filter(Boolean);
+    const testo = `${d.nome} ${d.cartella}`.toLowerCase().replace(/[_.-]+/g, " ");
+    return parole.every((p) => testo.includes(p));
+  });
 
   /** Riempie il modulo con il modello letto (documento, PDF o PEC inviata). */
   const usa = (r: { errore?: string; destinatario?: string; oggetto?: string; testo?: string; avviso?: string }) => {
@@ -70,7 +77,13 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
 
   if (!aperto)
     return (
-      <button className="btn-primary" onClick={() => setAperto(true)}>
+      <button
+        className="btn-primary"
+        onClick={() => {
+          setDocPec(null);
+          setAperto(true);
+        }}
+      >
         <Mail size={16} /> Scrivi PEC
       </button>
     );
@@ -107,23 +120,40 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
           ))}
         </div>
         {fonte === "documenti" && (
-          <ul className="max-h-48 divide-y divide-slate-100 overflow-auto rounded border border-slate-200 bg-white" aria-label="PEC salvate">
-            {docPec === null && <li className="px-3 py-2 text-xs text-slate-500">Caricamento…</li>}
-            {docPec?.length === 0 && <li className="px-3 py-2 text-xs text-slate-500">Nessuna PEC (.eml o PDF) nei documenti di questo cliente.</li>}
-            {docPec?.map((d) => (
-              <li key={d.id}>
-                <button
-                  type="button"
-                  className="w-full px-3 py-1.5 text-left hover:bg-brand-50"
-                  disabled={lettura}
-                  onClick={() => avvia(async () => usa(await modelloDaDocumento(d.id, clientId)))}
-                >
-                  <div className="truncate font-medium">{d.nome}</div>
-                  <div className="text-xs text-slate-500">{fmtData(d.data)}</div>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <>
+            <input
+              className="input"
+              placeholder="Cerca per nome del file (es. richiesta appuntamento)"
+              value={filtroDoc}
+              onChange={(e) => setFiltroDoc(e.target.value)}
+              aria-label="Cerca tra i documenti"
+            />
+            <ul className="max-h-56 divide-y divide-slate-100 overflow-auto rounded border border-slate-200 bg-white" aria-label="PEC salvate">
+              {docPec === null && <li className="px-3 py-2 text-xs text-slate-500">Caricamento…</li>}
+              {docPec !== null && documentiVisibili.length === 0 && (
+                <li className="px-3 py-2 text-xs text-slate-500">Nessun PDF o PEC (.eml) nei documenti di questo cliente.</li>
+              )}
+              {documentiVisibili.map((d) => (
+                <li key={d.id}>
+                  <button
+                    type="button"
+                    className="w-full px-3 py-1.5 text-left hover:bg-brand-50"
+                    disabled={lettura}
+                    onClick={() => avvia(async () => usa(await modelloDaDocumento(d.id, clientId)))}
+                  >
+                    <div className="truncate font-medium">
+                      {d.nome}
+                      {d.ricevuta && <span className="ml-2 badge bg-slate-100 text-slate-500">ricevuta</span>}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {fmtData(d.data)}
+                      {d.cartella && ` · ${d.cartella}`}
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
         {fonte === "pdf" && (
           <label className={`btn-secondary cursor-pointer ${lettura ? "pointer-events-none opacity-50" : ""}`}>
