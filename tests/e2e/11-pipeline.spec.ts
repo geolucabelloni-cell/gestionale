@@ -40,6 +40,8 @@ test("pipeline: da un messaggio WhatsApp alla pratica aperta, con le schede che 
   await page.fill("input[name=data]", "2031-03-04");
   await page.fill("input[name=ora]", "10:00");
   await page.click("form button:has-text('Salva')");
+  // prima di cambiare pagina il salvataggio deve essere finito (altrimenti il browser lo interrompe)
+  await attendi(async () => (await db.from("opportunita").select("fase").eq("id", opp.id).single()).data?.fase === "consulenza_fissata", "scheda spostata in «Consulenza fissata»");
   await page.goto("/pipeline");
   await expect(colonna(page, "Consulenza fissata").getByText("Moussa Diallo")).toBeVisible();
 
