@@ -4,7 +4,7 @@ import type { Database, Json } from "@/lib/database.types";
 import { BUCKET } from "@/lib/documenti";
 import { aggiungiGiorni, oggiRoma } from "@/lib/tempo";
 import type { Casella } from "./casella";
-import { apriCasellaSede } from "./elabora";
+import { apriCasellaSede, archiviaInviata } from "./elabora";
 
 type Db = SupabaseClient<Database>;
 
@@ -48,24 +48,29 @@ export async function inviaSollecito(admin: Db, sollecitoId: string, opz: { case
       allegati.push({ nome: d.nome, mime: d.mime_type ?? "application/octet-stream", contenuto: Buffer.from(await file.arrayBuffer()) });
     }
 
-    const messageId = await casella.invia({ a: s.destinatario, oggetto: s.oggetto, testo: s.testo, allegati });
+    const { messageId, raw } = await casella.invia({ a: s.destinatario, oggetto: s.oggetto, testo: s.testo, allegati });
     const adesso = new Date().toISOString();
-    await admin.from("pec_messaggi").insert({
-      office_id: s.office_id,
-      direzione: "out",
-      tipo: "inviata",
-      message_id: messageId,
-      mittente,
-      destinatari: [s.destinatario],
-      oggetto: s.oggetto,
-      testo: s.testo,
-      data: adesso,
-      allegati: allegati.map((a) => ({ nome: a.nome, mime: a.mime, dimensione: a.contenuto.length })) as unknown as NonNullable<Json>,
-      client_id: s.client_id,
-      case_id: s.case_id,
-      smistamento: "automatica",
-      sollecito_id: s.id,
-    });
+    const { data: rec } = await admin
+      .from("pec_messaggi")
+      .insert({
+        office_id: s.office_id,
+        direzione: "out",
+        tipo: "inviata",
+        message_id: messageId,
+        mittente,
+        destinatari: [s.destinatario],
+        oggetto: s.oggetto,
+        testo: s.testo,
+        data: adesso,
+        allegati: allegati.map((a) => ({ nome: a.nome, mime: a.mime, dimensione: a.contenuto.length })) as unknown as NonNullable<Json>,
+        client_id: s.client_id,
+        case_id: s.case_id,
+        smistamento: "automatica",
+        sollecito_id: s.id,
+      })
+      .select("*")
+      .single();
+    if (rec) await archiviaInviata(admin, rec, raw).catch((e) => console.error("[pec] archivio invio", e));
     await admin.from("client_notes").insert({
       office_id: s.office_id,
       client_id: s.client_id,
@@ -126,22 +131,27 @@ export async function inviaPecPratica(
       if (error || !file) return { errore: `Allegato non disponibile: ${d.nome}` };
       allegati.push({ nome: d.nome, mime: d.mime_type ?? "application/octet-stream", contenuto: Buffer.from(await file.arrayBuffer()) });
     }
-    const messageId = await aperta.casella.invia({ a: m.destinatario, oggetto: m.oggetto, testo: m.testo, allegati });
-    await admin.from("pec_messaggi").insert({
-      office_id: m.officeId,
-      direzione: "out",
-      tipo: "inviata",
-      message_id: messageId,
-      mittente: aperta.indirizzo,
-      destinatari: [m.destinatario],
-      oggetto: m.oggetto,
-      testo: m.testo,
-      data: new Date().toISOString(),
-      allegati: allegati.map((a) => ({ nome: a.nome, mime: a.mime, dimensione: a.contenuto.length })) as unknown as NonNullable<Json>,
-      client_id: m.clientId,
-      case_id: m.caseId,
-      smistamento: "automatica",
-    });
+    const { messageId, raw } = await aperta.casella.invia({ a: m.destinatario, oggetto: m.oggetto, testo: m.testo, allegati });
+    const { data: rec } = await admin
+      .from("pec_messaggi")
+      .insert({
+        office_id: m.officeId,
+        direzione: "out",
+        tipo: "inviata",
+        message_id: messageId,
+        mittente: aperta.indirizzo,
+        destinatari: [m.destinatario],
+        oggetto: m.oggetto,
+        testo: m.testo,
+        data: new Date().toISOString(),
+        allegati: allegati.map((a) => ({ nome: a.nome, mime: a.mime, dimensione: a.contenuto.length })) as unknown as NonNullable<Json>,
+        client_id: m.clientId,
+        case_id: m.caseId,
+        smistamento: "automatica",
+      })
+      .select("*")
+      .single();
+    if (rec) await archiviaInviata(admin, rec, raw).catch((e) => console.error("[pec] archivio invio", e));
     await admin.from("client_notes").insert({
       office_id: m.officeId,
       client_id: m.clientId,

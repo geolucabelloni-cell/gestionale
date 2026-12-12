@@ -6,12 +6,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { richiediProfilo, type Profilo } from "@/lib/auth";
 import { cifra } from "@/lib/cifratura";
 import { oggiRoma, aggiungiGiorni } from "@/lib/tempo";
-import { apriCasellaSede, assegna, controllaPec, riprovaSmistamento } from "@/lib/pec/elabora";
+import { apriCasellaSede, assegna, clienteDelModello, controllaPec, riprovaSmistamento } from "@/lib/pec/elabora";
 import { inviaAutomatici, inviaPecPratica, inviaSollecito } from "@/lib/pec/solleciti";
 import { adattaPec, type DatiCliente } from "@/lib/pec/modello";
 import { leggiPecDaTesto } from "@/lib/pec/da-testo";
 import { leggiMessaggio } from "@/lib/pec/busta";
-import { aiDisponibile, leggiPecDaFile } from "@/lib/ai/claude";
+import { adattaPecConAi, aiDisponibile, leggiPecDaFile } from "@/lib/ai/claude";
+import { caricaContestoCliente } from "@/lib/contesto";
 import { isDocumentoPec } from "@/lib/cartelle-pec";
 import { datiDaRicevuta, raggruppaPec, sembraRicevuta, stessoNome, tipoRicevuta } from "@/lib/pec/pdf-salvati";
 import { BUCKET } from "@/lib/documenti";
@@ -359,7 +360,7 @@ export async function inviaNuovaPec(_: Esito, f: FormData): Promise<Esito> {
   const testo = String(f.get("testo") ?? "").trim();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(destinatario)) return { errore: "Indirizzo PEC del destinatario non valido" };
   if (!oggetto || !testo) return { errore: "Oggetto e testo sono obbligatori" };
-  if (/\[(CODICE FISCALE|TAG)\]/.test(oggetto + testo)) return { errore: "Completa i dati tra parentesi quadre prima di inviare" };
+  if (/\[(CODICE FISCALE|TAG|DA COMPLETARE)\b/i.test(oggetto + testo)) return { errore: "Completa i dati tra parentesi quadre prima di inviare" };
   // il cliente deve essere visibile all'utente (regole della sede)
   const { data: cliente } = await supabase.from("clients").select("id, office_id").eq("id", clientId).maybeSingle();
   if (!cliente) return { errore: "Cliente non trovato" };
@@ -399,9 +400,27 @@ async function pecDaPdf(dati: Uint8Array): Promise<{ destinatario: string | null
   }
 }
 
-/** Adatta oggetto e testo al cliente della pratica (se il modello era di un altro cliente) e prepara l'avviso. */
-function adatta(m: { destinatario: string | null; oggetto: string; testo: string }, da: DatiCliente | null, a: DatiCliente, extra = ""): Modello {
-  const stesso = !!da && da.nome === a.nome && da.cognome === a.cognome;
+/**
+ * Adatta oggetto e testo al cliente della pratica. Se non si sa di chi era il modello (PDF caricato) o il nome del
+ * cliente non compare nel testo, si cerca in archivio il cliente citato nel modello per sostituirne i dati.
+ */
+async function adatta(
+  m: { destinatario: string | null; oggetto: string; testo: string },
+  da: DatiCliente | null,
+  a: DatiCliente & { id: string; office_id: string },
+  extra = "",
+): Promise<Modello> {
+  let stesso = !!da && da.nome === a.nome && da.cognome === a.cognome;
+  const citato = new RegExp(`(?<![\\p{L}])${a.cognome.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}])`, "iu").test(`${m.oggetto}\n${m.testo}`);
+  let riconosciuto = "";
+  if ((!da || stesso) && !citato && (m.oggetto || m.testo)) {
+    const vecchio = await clienteDelModello(createAdminClient(), a.office_id, m.oggetto, m.testo, a.id).catch(() => null);
+    if (vecchio) {
+      da = vecchio;
+      stesso = false;
+      riconosciuto = ` Il modello era di ${vecchio.cognome} ${vecchio.nome}.`;
+    }
+  }
   const o = adattaPec(m.oggetto, stesso ? null : da, a);
   const t = adattaPec(m.testo, stesso ? null : da, a);
   const controlla = [...new Set([...o.daControllare, ...t.daControllare])];
@@ -409,11 +428,38 @@ function adatta(m: { destinatario: string | null; oggetto: string; testo: string
     (stesso
       ? "Copiata dalla PEC dello stesso cliente."
       : da
-        ? `Copiata e adattata a questo cliente (${o.sostituzioni + t.sostituzioni} sostituzioni).`
-        : "Copiata dal file: controlla nomi e dati del cliente.") +
+        ? `Copiata e adattata a questo cliente (${o.sostituzioni + t.sostituzioni} sostituzioni).${riconosciuto}`
+        : "Copiata dal file: non ho riconosciuto di quale cliente fosse, controlla nomi e dati.") +
     extra +
-    (controlla.length ? ` Controlla: ${controlla.join(", ")}.` : "");
+    (controlla.length ? ` Controlla: ${controlla.join(", ")}.` : "") +
+    (aiDisponibile() ? " Puoi usare «Adatta con l'AI» per sistemare anche familiari, date e luoghi." : "");
   return { destinatario: m.destinatario ?? "", oggetto: o.testo, testo: t.testo, avviso };
+}
+
+/** L'AI riscrive il modello con i dati di questo cliente (anagrafica, diario, documenti): quello che non sa lo segna da completare. */
+export async function adattaConAi(clientId: string, caseId: string | null, oggetto: string, testo: string): Promise<Modello> {
+  await richiediProfilo();
+  if (!aiDisponibile()) return { errore: "L'AI non è attiva" };
+  if (!testo.trim()) return { errore: "Prima carica o scrivi il testo da adattare" };
+  const supabase = await createClient();
+  const { data: c } = await supabase.from("clients").select("id").eq("id", clientId).maybeSingle();
+  if (!c) return { errore: "Cliente non trovato" };
+  const contesto = await caricaContestoCliente(supabase, clientId, 40);
+  let pratica = "";
+  if (caseId) {
+    const { data: p } = await supabase.from("cases").select("tipo, descrizione, riferimento_esterno").eq("id", caseId).maybeSingle();
+    if (p) pratica = `${p.tipo}${p.descrizione ? ` – ${p.descrizione}` : ""}${p.riferimento_esterno ? ` (rif. ${p.riferimento_esterno})` : ""}`;
+  }
+  try {
+    const r = await adattaPecConAi({ oggetto: oggetto.slice(0, 500), testo: testo.slice(0, 20000), contesto, pratica });
+    const avviso =
+      (r.modifiche.length ? `Adattata con l'AI: ${r.modifiche.slice(0, 8).join("; ")}.` : "L'AI non ha trovato nulla da cambiare.") +
+      (r.da_completare.length ? ` Da completare a mano (segnato [DA COMPLETARE …]): ${r.da_completare.join("; ")}.` : "") +
+      " Rileggi prima di inviare.";
+    return { oggetto: r.oggetto, testo: r.testo, avviso };
+  } catch {
+    return { errore: "L'AI non è riuscita ad adattare il testo: riprova" };
+  }
 }
 
 /** Documenti del cliente che sono PEC (cartelle PEC, file .eml, ricevute, stampe): da usare come base. */
@@ -463,7 +509,7 @@ export async function modelloDaDocumento(documentId: string, clientId: string, o
       .select("nome, mime_type, storage_path, office_id, client_id, folder_id, clients(nome, cognome, codice_fiscale, tags)")
       .eq("id", documentId)
       .maybeSingle(),
-    supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle(),
+    supabase.from("clients").select("id, office_id, nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle(),
   ]);
   if (!doc || !nuovo) return { errore: "Documento o cliente non trovati" };
   const { data: file } = await supabase.storage.from(BUCKET).download(doc.storage_path);
@@ -474,7 +520,7 @@ export async function modelloDaDocumento(documentId: string, clientId: string, o
     // PEC inviata dallo studio: si riscrive allo stesso destinatario; PEC ricevuta: si risponde a chi l'ha mandata
     const { data: sede } = await createAdminClient().from("offices").select("pec_indirizzo").eq("id", doc.office_id).single();
     const nostra = !!sede?.pec_indirizzo && m.mittente?.toLowerCase() === sede.pec_indirizzo.toLowerCase();
-    return adatta(
+    return await adatta(
       { destinatario: nostra ? (m.destinatari[0] ?? null) : m.mittente, oggetto: m.oggetto, testo: m.testo },
       doc.clients,
       nuovo,
@@ -521,7 +567,7 @@ export async function modelloDaPdfCaricato(f: FormData): Promise<Modello> {
   if (file.size > 10 * 1024 * 1024) return { errore: "PDF troppo grande (massimo 10 MB)" };
   if (!/pdf/i.test(file.type) && !/\.pdf$/i.test(file.name)) return { errore: "Il file deve essere un PDF" };
   const supabase = await createClient();
-  const { data: nuovo } = await supabase.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle();
+  const { data: nuovo } = await supabase.from("clients").select("id, office_id, nome, cognome, codice_fiscale, tags").eq("id", clientId).maybeSingle();
   if (!nuovo) return { errore: "Cliente non trovato" };
   const m = await pecDaPdf(new Uint8Array(await file.arrayBuffer()));
   if ("errore" in m) return { errore: m.errore };

@@ -24,7 +24,11 @@ export type EsitoControllo = { saltato?: boolean; letti: number; smistati: numbe
 // ---------------------------------------------------------------------
 // Controllo della casella (al massimo ogni 10 minuti, oppure «Controlla ora»)
 // ---------------------------------------------------------------------
-export async function controllaPec(admin: Db, officeId: string, opz: { forza?: boolean; inviaAutomatici?: (casella: Casella) => Promise<number> } = {}): Promise<EsitoControllo> {
+export async function controllaPec(
+  admin: Db,
+  officeId: string,
+  opz: { forza?: boolean; inviaAutomatici?: (casella: Casella) => Promise<number> } = {},
+): Promise<EsitoControllo> {
   const esito: EsitoControllo = { letti: 0, smistati: 0, daSmistare: 0, solleciti: 0 };
   // «prenota» il controllo: se due persone aprono il gestionale insieme, legge uno solo
   const limite = new Date(Date.now() - MINUTI_TRA_CONTROLLI * 60_000).toISOString();
@@ -33,14 +37,26 @@ export async function controllaPec(admin: Db, officeId: string, opz: { forza?: b
   const { data: sede } = await q.select("id, pec_indirizzo, pec_imap_host, pec_smtp_host, pec_leggi_dal").maybeSingle();
   if (!sede?.pec_indirizzo) return { ...esito, saltato: true };
 
-  const { data: segreti } = await admin.from("office_secrets").select("pec_password_cifrata, pec_uid_arrivo, pec_uid_inviate").eq("office_id", officeId).maybeSingle();
+  const { data: segreti } = await admin
+    .from("office_secrets")
+    .select("pec_password_cifrata, pec_uid_arrivo, pec_uid_inviate")
+    .eq("office_id", officeId)
+    .maybeSingle();
   if (!segreti?.pec_password_cifrata) return { ...esito, saltato: true };
 
   let casella: Casella | null = null;
   try {
-    casella = await apriCasella({ indirizzo: sede.pec_indirizzo, password: decifra(segreti.pec_password_cifrata), imapHost: sede.pec_imap_host, smtpHost: sede.pec_smtp_host });
+    casella = await apriCasella({
+      indirizzo: sede.pec_indirizzo,
+      password: decifra(segreti.pec_password_cifrata),
+      imapHost: sede.pec_imap_host,
+      smtpHost: sede.pec_smtp_host,
+    });
     // prima le inviate, così le ricevute in arrivo trovano già il messaggio a cui si riferiscono
-    for (const [cartella, colonna] of [["inviate", "pec_uid_inviate"], ["arrivo", "pec_uid_arrivo"]] as const) {
+    for (const [cartella, colonna] of [
+      ["inviate", "pec_uid_inviate"],
+      ["arrivo", "pec_uid_arrivo"],
+    ] as const) {
       const daUid = Number(segreti[colonna] ?? 0);
       const nuovi = await casella.nuovi(cartella as Cartella, daUid, PER_GIRO, sede.pec_leggi_dal);
       for (const m of nuovi) {
@@ -48,7 +64,10 @@ export async function controllaPec(admin: Db, officeId: string, opz: { forza?: b
         esito.letti++;
         if (r === "smistata") esito.smistati++;
         if (r === "da_smistare") esito.daSmistare++;
-        await admin.from("office_secrets").update(colonna === "pec_uid_arrivo" ? { pec_uid_arrivo: m.uid } : { pec_uid_inviate: m.uid }).eq("office_id", officeId);
+        await admin
+          .from("office_secrets")
+          .update(colonna === "pec_uid_arrivo" ? { pec_uid_arrivo: m.uid } : { pec_uid_inviate: m.uid })
+          .eq("office_id", officeId);
       }
     }
     if (opz.inviaAutomatici) esito.solleciti = await opz.inviaAutomatici(casella);
@@ -56,7 +75,10 @@ export async function controllaPec(admin: Db, officeId: string, opz: { forza?: b
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.error("[pec] controllo non riuscito", msg);
-    await admin.from("offices").update({ pec_errore: msg.slice(0, 300) }).eq("id", officeId);
+    await admin
+      .from("offices")
+      .update({ pec_errore: msg.slice(0, 300) })
+      .eq("id", officeId);
     esito.errore = msg;
   } finally {
     await casella?.chiudi();
@@ -175,23 +197,39 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
   const testo = `${m.oggetto}\n${m.testo.slice(0, 3000)}`;
   const ind = indizi(testo);
   const trovati = new Map<string, { id: string; nome: string; cognome: string; codice_fiscale: string | null; data_nascita: string | null; tags: string[] }>();
-  const aggiungi = (righe: { id: string; nome: string; cognome: string; codice_fiscale: string | null; data_nascita: string | null; tags: string[] }[] | null) => {
+  const aggiungi = (
+    righe: { id: string; nome: string; cognome: string; codice_fiscale: string | null; data_nascita: string | null; tags: string[] }[] | null,
+  ) => {
     for (const r of righe ?? []) if (trovati.size < 8) trovati.set(r.id, r);
   };
   const campi = "id, nome, cognome, codice_fiscale, data_nascita, tags";
-  for (const t of ind.tag) aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).contains("tags", [t]).limit(3)).data);
-  for (const cf of ind.codiciFiscali) aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).eq("codice_fiscale", cf).limit(3)).data);
-  for (const cui of [...ind.cui, ...ind.vestanet]) aggiungi((await admin.rpc("cerca_clienti", { termini: [cui], nel_diario: true }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(3)).data);
+  for (const t of ind.tag)
+    aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).contains("tags", [t]).limit(3)).data);
+  for (const cf of ind.codiciFiscali)
+    aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).eq("codice_fiscale", cf).limit(3)).data);
+  for (const cui of [...ind.cui, ...ind.vestanet])
+    aggiungi(
+      (
+        await admin
+          .rpc("cerca_clienti", { termini: [cui], nel_diario: true })
+          .eq("office_id", officeId)
+          .is("eliminato_at", null)
+          .select(campi)
+          .limit(3)
+      ).data,
+    );
   // nomi nell'oggetto (es. «SOLIMAN Mahmoud»): coppie di parole vicine che sono, PAROLE INTERE, nome e cognome
   // di un cliente (la ricerca trova anche pezzi di parola: «via» in «Silvia», da scartare)
   const parole = (m.oggetto.match(/[A-Za-zÀ-ÿ'’-]{3,}/g) ?? []).filter((p) => !PAROLE_COMUNI.test(p));
   const token = (c: { nome: string; cognome: string }) => chiaveNome(`${c.nome} ${c.cognome}`).split(" ");
-  const interi = (ws: string[]) => (righe: Parameters<typeof aggiungi>[0]) =>
-    (righe ?? []).filter((c) => ws.every((w) => token(c).includes(chiaveNome(w))));
+  const interi = (ws: string[]) => (righe: Parameters<typeof aggiungi>[0]) => (righe ?? []).filter((c) => ws.every((w) => token(c).includes(chiaveNome(w))));
   let daNome = 0;
   for (let i = 0; i + 1 < parole.length && trovati.size < 8; i++) {
     const coppia = [parole[i], parole[i + 1]];
-    const r = interi(coppia)((await admin.rpc("cerca_clienti", { termini: coppia, nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(10)).data);
+    const r = interi(coppia)(
+      (await admin.rpc("cerca_clienti", { termini: coppia, nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(10))
+        .data,
+    );
     daNome += r.length;
     aggiungi(r.slice(0, 3));
   }
@@ -199,12 +237,26 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
   if (!daNome)
     for (const w of parole.filter((p) => p.length >= 5)) {
       if (trovati.size >= 8) break;
-      const r = interi([w])((await admin.rpc("cerca_clienti", { termini: [w], nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(10)).data);
+      const r = interi([w])(
+        (
+          await admin
+            .rpc("cerca_clienti", { termini: [w], nel_diario: false })
+            .eq("office_id", officeId)
+            .is("eliminato_at", null)
+            .select(campi)
+            .limit(10)
+        ).data,
+      );
       if (r.length && r.length <= 3) aggiungi(r);
     }
   if (!trovati.size) return [];
   const ids = [...trovati.keys()];
-  const { data: pratiche } = await admin.from("cases").select("id, client_id, tipo, stato, riferimento_esterno, data_apertura").in("client_id", ids).is("eliminato_at", null).order("data_apertura", { ascending: false });
+  const { data: pratiche } = await admin
+    .from("cases")
+    .select("id, client_id, tipo, stato, riferimento_esterno, data_apertura")
+    .in("client_id", ids)
+    .is("eliminato_at", null)
+    .order("data_apertura", { ascending: false });
   return ids.map((id) => {
     const c = trovati.get(id)!;
     return {
@@ -212,14 +264,29 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
       descrizione: `${c.cognome} ${c.nome}${c.data_nascita ? `, nato/a il ${c.data_nascita}` : ""}${c.codice_fiscale ? `, CF ${c.codice_fiscale}` : ""}${c.tags.length ? `, tag ${c.tags.join(" ")}` : ""}`,
       pratiche: (pratiche ?? [])
         .filter((p) => p.client_id === id)
-        .map((p) => ({ id: p.id, descrizione: `${p.tipo} (${STATI_PRATICA[p.stato] ?? p.stato})${p.riferimento_esterno ? `, rif. ${p.riferimento_esterno}` : ""}, aperta il ${p.data_apertura}` })),
+        .map((p) => ({
+          id: p.id,
+          descrizione: `${p.tipo} (${STATI_PRATICA[p.stato] ?? p.stato})${p.riferimento_esterno ? `, rif. ${p.riferimento_esterno}` : ""}, aperta il ${p.data_apertura}`,
+        })),
     };
   });
 }
 
+/**
+ * Cliente a cui era intestata una PEC usata come modello (PDF caricato dal computer o salvato nella pratica sbagliata):
+ * il primo cliente riconosciuto dal nome nell'oggetto, dal codice fiscale o dal tag, diverso da quello per cui si scrive.
+ */
+export async function clienteDelModello(admin: Db, officeId: string, oggetto: string, testo: string, escludi: string) {
+  const trovati = (await candidati(admin, officeId, { oggetto, testo })).filter((c) => c.client_id !== escludi);
+  if (!trovati.length) return null;
+  const { data } = await admin.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", trovati[0].client_id).maybeSingle();
+  return data;
+}
+
 async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata" | "da_smistare"> {
   const cand = await candidati(admin, rec.office_id, m);
-  let scelta: { client_id: string | null; case_id: string | null; certo: boolean; riassunto: string; azione: string | null; scadenza: string | null } | null = null;
+  let scelta: { client_id: string | null; case_id: string | null; certo: boolean; riassunto: string; azione: string | null; scadenza: string | null } | null =
+    null;
   let erroreAi = false;
   if (aiDisponibile() && cand.length) {
     try {
@@ -239,7 +306,14 @@ async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata"
     }
   } else if (cand.length === 1 && (indizi(`${m.oggetto}\n${m.testo}`).tag.length || indizi(`${m.oggetto}\n${m.testo}`).codiciFiscali.length)) {
     // senza AI: un solo candidato trovato con tag o codice fiscale
-    scelta = { client_id: cand[0].client_id, case_id: cand[0].pratiche.length === 1 ? cand[0].pratiche[0].id : null, certo: true, riassunto: "", azione: null, scadenza: null };
+    scelta = {
+      client_id: cand[0].client_id,
+      case_id: cand[0].pratiche.length === 1 ? cand[0].pratiche[0].id : null,
+      certo: true,
+      riassunto: "",
+      azione: null,
+      scadenza: null,
+    };
   }
   const proposta = scelta?.client_id ? cand.find((c) => c.client_id === scelta!.client_id)?.descrizione.split(",")[0] : null;
   const motivo = !cand.length
@@ -248,10 +322,21 @@ async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata"
       ? "Analisi AI non riuscita: usa «Riprova l'abbinamento automatico»"
       : proposta
         ? `Abbinamento incerto (proposta: ${proposta})`
-        : `Abbinamento incerto (possibili: ${cand.slice(0, 3).map((c) => c.descrizione.split(",")[0]).join("; ")})`;
-  await admin.from("pec_messaggi").update({ ai_riassunto: scelta?.riassunto || null, ai_motivo: scelta?.client_id && scelta.certo ? null : motivo }).eq("id", rec.id);
+        : `Abbinamento incerto (possibili: ${cand
+            .slice(0, 3)
+            .map((c) => c.descrizione.split(",")[0])
+            .join("; ")})`;
+  await admin
+    .from("pec_messaggi")
+    .update({ ai_riassunto: scelta?.riassunto || null, ai_motivo: scelta?.client_id && scelta.certo ? null : motivo })
+    .eq("id", rec.id);
   if (scelta?.client_id && scelta.certo) {
-    await assegna(admin, rec.id, scelta.client_id, scelta.case_id, { automatica: true, azione: scelta.azione, scadenza: scelta.scadenza, allegati: m.allegati });
+    await assegna(admin, rec.id, scelta.client_id, scelta.case_id, {
+      automatica: true,
+      azione: scelta.azione,
+      scadenza: scelta.scadenza,
+      allegati: m.allegati,
+    });
     return "smistata";
   }
   return "da_smistare";
@@ -293,13 +378,22 @@ export async function assegna(
   pecId: string,
   clientId: string,
   caseId: string | null,
-  opz: { automatica?: boolean; azione?: string | null; scadenza?: string | null; allegati?: { nome: string; mime: string; contenuto: Buffer }[]; utente?: string | null } = {},
+  opz: {
+    automatica?: boolean;
+    azione?: string | null;
+    scadenza?: string | null;
+    allegati?: { nome: string; mime: string; contenuto: Buffer }[];
+    utente?: string | null;
+  } = {},
 ) {
   const { data: rec } = await admin.from("pec_messaggi").select("*").eq("id", pecId).single();
   if (!rec) throw new Error("PEC non trovata");
   const { data: cli } = await admin.from("clients").select("id, office_id, tags").eq("id", clientId).single();
   if (!cli || cli.office_id !== rec.office_id) throw new Error("Cliente di un'altra sede");
-  await admin.from("pec_messaggi").update({ client_id: clientId, case_id: caseId, smistamento: opz.automatica ? "automatica" : "smistata" }).eq("id", pecId);
+  await admin
+    .from("pec_messaggi")
+    .update({ client_id: clientId, case_id: caseId, smistamento: opz.automatica ? "automatica" : "smistata" })
+    .eq("id", pecId);
 
   // messaggio originale e allegati → documenti della pratica, cartella «PEC / <giorno>»
   if (rec.tipo !== "altro") {
@@ -323,13 +417,28 @@ export async function assegna(
 
   // cosa fare (solo PEC ricevute)
   if (rec.direzione === "in" && opz.azione) {
-    await admin.from("tasks").insert({ office_id: rec.office_id, client_id: clientId, case_id: caseId, titolo: opz.azione.slice(0, 200), descrizione: `Da PEC: ${rec.oggetto ?? ""}`, scadenza: opz.scadenza ?? null, priorita: "alta", origine: "pec" });
+    await admin
+      .from("tasks")
+      .insert({
+        office_id: rec.office_id,
+        client_id: clientId,
+        case_id: caseId,
+        titolo: opz.azione.slice(0, 200),
+        descrizione: `Da PEC: ${rec.oggetto ?? ""}`,
+        scadenza: opz.scadenza ?? null,
+        priorita: "alta",
+        origine: "pec",
+      });
   }
 
   // tag dello studio scritti nella firma delle PEC inviate → etichette del cliente
   if (rec.direzione === "out") {
     const nuovi = indizi(rec.testo ?? "").tag.filter((t) => !cli.tags.map((x) => x.toLowerCase()).includes(t.toLowerCase()));
-    if (nuovi.length) await admin.from("clients").update({ tags: [...cli.tags, ...nuovi] }).eq("id", clientId);
+    if (nuovi.length)
+      await admin
+        .from("clients")
+        .update({ tags: [...cli.tags, ...nuovi] })
+        .eq("id", clientId);
   }
 
   // risposta dall'ufficio sollecitato → il sollecito si ferma e l'operatore verifica
@@ -342,12 +451,28 @@ export async function assegna(
       .ilike("destinatario", rec.mittente)
       .select("id");
     if (fermati?.length)
-      await admin.from("tasks").insert({ office_id: rec.office_id, client_id: clientId, case_id: caseId, titolo: `Risposta alla PEC di sollecito: verificare`, descrizione: rec.oggetto ?? null, priorita: "alta", scadenza: oggiRoma(), origine: "pec" });
+      await admin
+        .from("tasks")
+        .insert({
+          office_id: rec.office_id,
+          client_id: clientId,
+          case_id: caseId,
+          titolo: `Risposta alla PEC di sollecito: verificare`,
+          descrizione: rec.oggetto ?? null,
+          priorita: "alta",
+          scadenza: oggiRoma(),
+          origine: "pec",
+        });
   }
 
   // ricevute già arrivate per questo invio
   if (rec.direzione === "out") {
-    const { data: ricevute } = await admin.from("pec_messaggi").select("*").eq("office_id", rec.office_id).eq("riferimento", rec.message_id).is("client_id", null);
+    const { data: ricevute } = await admin
+      .from("pec_messaggi")
+      .select("*")
+      .eq("office_id", rec.office_id)
+      .eq("riferimento", rec.message_id)
+      .is("client_id", null);
     for (const r of ricevute ?? []) {
       await admin.from("pec_messaggi").update({ client_id: clientId, case_id: caseId }).eq("id", r.id);
       await archiviaRicevuta(admin, { ...r, client_id: clientId, case_id: caseId });
@@ -373,7 +498,16 @@ async function cartellaPec(admin: Db, officeId: string, clientId: string, data: 
 }
 
 /** Salva un file nei documenti del cliente, nella cartella «PEC / <data della PEC>», collegato alla pratica. */
-export async function salvaDocumento(admin: Db, officeId: string, clientId: string, caseId: string | null, nome: string, contenuto: Buffer, mime: string, data: string) {
+export async function salvaDocumento(
+  admin: Db,
+  officeId: string,
+  clientId: string,
+  caseId: string | null,
+  nome: string,
+  contenuto: Buffer,
+  mime: string,
+  data: string,
+) {
   const cartella = await cartellaPec(admin, officeId, clientId, data);
   const percorso = percorsoStorage(officeId, clientId, nome);
   const up = await admin.storage.from(BUCKET).upload(percorso, contenuto, { contentType: mime || "application/octet-stream" });
@@ -401,6 +535,19 @@ async function archiviaOriginale(admin: Db, rec: Riga, clientId: string, caseId:
   return raw;
 }
 
+/**
+ * PEC appena inviata dal gestionale: il messaggio esatto va subito nei documenti della pratica («PEC / <giorno>»),
+ * senza aspettare la copia della posta inviata (che a volte la casella non conserva).
+ */
+export async function archiviaInviata(admin: Db, rec: Riga, raw: Buffer) {
+  if (!rec.client_id || rec.storage_path) return;
+  const percorso = `${rec.office_id}/${rec.data.slice(0, 7)}/${crypto.randomUUID()}.eml`;
+  const up = await admin.storage.from(BUCKET_PEC).upload(percorso, raw, { contentType: "message/rfc822" });
+  if (up.error) throw new Error(up.error.message);
+  await admin.from("pec_messaggi").update({ storage_path: percorso }).eq("id", rec.id);
+  await salvaDocumento(admin, rec.office_id, rec.client_id, rec.case_id, nomeFilePec("PEC inviata", rec.oggetto), raw, "message/rfc822", rec.data);
+}
+
 export type { TipoPec };
 
 /** Apre la casella PEC della sede (per inviare fuori dal controllo periodico). */
@@ -410,6 +557,11 @@ export async function apriCasellaSede(admin: Db, officeId: string): Promise<{ ca
     admin.from("office_secrets").select("pec_password_cifrata").eq("office_id", officeId).maybeSingle(),
   ]);
   if (!sede?.pec_indirizzo || !segreti?.pec_password_cifrata) return null;
-  const casella = await apriCasella({ indirizzo: sede.pec_indirizzo, password: decifra(segreti.pec_password_cifrata), imapHost: sede.pec_imap_host, smtpHost: sede.pec_smtp_host });
+  const casella = await apriCasella({
+    indirizzo: sede.pec_indirizzo,
+    password: decifra(segreti.pec_password_cifrata),
+    imapHost: sede.pec_imap_host,
+    smtpHost: sede.pec_smtp_host,
+  });
   return { casella, indirizzo: sede.pec_indirizzo };
 }

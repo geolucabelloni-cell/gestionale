@@ -35,3 +35,10 @@ test("PEC come modello: parole che contengono il nome non vengono toccate", () =
   );
   assert.equal(r.testo, "Omar Kone, alias, Alibaba");
 });
+
+test("familiari citati nel modello (non il cliente): da controllare", () => {
+  const nuova = { nome: "Hafssa", cognome: "Hachchadi", codice_fiscale: null, tags: [] };
+  const r = adattaPec("La Sig.ra HACHCHADI Hafssa e il sig. ABDULMONIM ABKAR ALI, coniugi.", null, nuova);
+  assert.deepEqual(r.daControllare, ["altre persone citate (ABDULMONIM ABKAR ALI)"]);
+  assert.deepEqual(adattaPec("La Sig.ra HACHCHADI Hafssa chiede.", null, nuova).daControllare, []);
+});

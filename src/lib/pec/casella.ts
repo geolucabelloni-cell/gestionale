@@ -17,8 +17,8 @@ export type DaInviare = { a: string; oggetto: string; testo: string; allegati: {
 export interface Casella {
   /** Messaggi con uid maggiore di `daUid` (al massimo `limite`), in ordine. */
   nuovi(cartella: Cartella, daUid: number, limite: number, dal?: string | null): Promise<MessaggioGrezzo[]>;
-  /** Invia e restituisce il Message-ID. */
-  invia(m: DaInviare): Promise<string>;
+  /** Invia e restituisce il Message-ID e il messaggio esatto inviato (da conservare nella pratica). */
+  invia(m: DaInviare): Promise<{ messageId: string; raw: Buffer }>;
   chiudi(): Promise<void>;
 }
 
@@ -68,20 +68,33 @@ async function casellaVera(cfg: ConfigCasella): Promise<Casella> {
       }
     },
     async invia(m) {
-      const smtp = nodemailer.createTransport({ host: cfg.smtpHost || SERVER_LEGALMAIL.smtp, port: 465, secure: true, auth: { user: cfg.indirizzo, pass: cfg.password } });
-      const info = await smtp.sendMail({
-        from: cfg.indirizzo,
-        to: m.a,
-        subject: m.oggetto,
-        text: m.testo,
-        attachments: m.allegati.map((a) => ({ filename: a.nome, content: a.contenuto, contentType: a.mime })),
+      const pronto = await componi(cfg.indirizzo, m);
+      const smtp = nodemailer.createTransport({
+        host: cfg.smtpHost || SERVER_LEGALMAIL.smtp,
+        port: 465,
+        secure: true,
+        auth: { user: cfg.indirizzo, pass: cfg.password },
       });
-      return (info.messageId ?? "").replace(/^<|>$/g, "");
+      await smtp.sendMail({ envelope: { from: cfg.indirizzo, to: [m.a] }, raw: pronto.raw });
+      return pronto;
     },
     async chiudi() {
       await imap.logout().catch(() => undefined);
     },
   };
+}
+
+/** Il messaggio completo (MIME) com'è inviato: lo stesso file finisce nei documenti della pratica. */
+async function componi(da: string, m: DaInviare, messageId?: string): Promise<{ messageId: string; raw: Buffer }> {
+  const info = await nodemailer.createTransport({ streamTransport: true, buffer: true }).sendMail({
+    from: da,
+    to: m.a,
+    subject: m.oggetto,
+    text: m.testo,
+    messageId: messageId ? `<${messageId}>` : undefined,
+    attachments: m.allegati.map((a) => ({ filename: a.nome, content: a.contenuto, contentType: a.mime })),
+  });
+  return { messageId: (info.messageId ?? "").replace(/^<|>$/g, ""), raw: info.message as Buffer };
 }
 
 function casellaFinta(base: string, cfg: ConfigCasella): Casella {
@@ -99,7 +112,9 @@ function casellaFinta(base: string, cfg: ConfigCasella): Casella {
         body: JSON.stringify({ da: cfg.indirizzo, ...m, allegati: m.allegati.map((a) => ({ ...a, contenuto: a.contenuto.toString("base64") })) }),
       });
       if (!r.ok) throw new Error(`Casella finta: ${r.status}`);
-      return ((await r.json()) as { messageId: string }).messageId;
+      const { messageId } = (await r.json()) as { messageId: string };
+      const { raw } = await componi(cfg.indirizzo, m, messageId);
+      return { messageId, raw };
     },
     async chiudi() {},
   };

@@ -359,11 +359,18 @@ test("scrivi PEC partendo da una già inviata per un altro cliente: dati adattat
   expect((await db.from("client_notes").select("testo").eq("client_id", nuovo!.id).like("testo", "[PEC inviata a%").single()).data!.testo).toContain(
     "ZAHRANA Fatima",
   );
+  // il messaggio inviato è subito tra i documenti della pratica (cartella «PEC / giorno»), con gli allegati dentro
+  const inviataDoc = async () =>
+    (await db.from("documents").select("id, mime_type, folder_id").eq("case_id", pratica!.id).like("nome", "PEC inviata - %")).data ?? [];
+  expect(await inviataDoc()).toHaveLength(1);
+  expect((await inviataDoc())[0].mime_type).toBe("message/rfc822");
   await controlla(page);
   await attendi(
     async () => (await db.from("documents").select("id").eq("case_id", pratica!.id).like("nome", "Consegna - %").maybeSingle()).data,
     "ricevuta di consegna della nuova PEC",
   );
+  // la copia della posta inviata letta dalla casella non crea un doppione
+  expect(await inviataDoc()).toHaveLength(1);
 });
 
 test("scrivi PEC partendo da una PEC salvata nella pratica (.eml) o da un PDF caricato", async ({ page }) => {
@@ -417,10 +424,27 @@ test("scrivi PEC partendo da una PEC salvata nella pratica (.eml) o da un PDF ca
   ].forEach((riga, i) => p.drawText(riga, { x: 40, y: 800 - i * 16, size: 11, font }));
   await page.getByRole("tab", { name: "Carica un PDF" }).click();
   await page.getByLabel("PDF della PEC").setInputFiles({ name: "stampa-pec.pdf", mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) });
-  await expect(page.getByText(/Copiata dal file: controlla nomi e dati del cliente/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/Copiata dal file: non ho riconosciuto di quale cliente fosse/)).toBeVisible({ timeout: 20_000 });
   await expect(page.locator("input[name=destinatario]")).toHaveValue("questura.ufficioimmigrazione@pec.interno.it");
   await expect(page.locator("input[name=oggetto]")).toHaveValue("RICHIESTA APPUNTAMENTO RINNOVO PERMESSO");
   await expect(page.locator("textarea[name=testo]")).toHaveValue(/si chiede un appuntamento per il rinnovo/);
+
+  // PDF della PEC di un altro cliente: il gestionale riconosce di chi era e ne sostituisce i dati; i familiari citati vanno controllati
+  await creaCliente({ nome: "Hafsa", cognome: "Hachadina" });
+  const altro = await PDFDocument.create();
+  const f2 = await altro.embedFont(StandardFonts.Helvetica);
+  const p2 = altro.addPage([595, 842]);
+  [
+    "A: consolato.visti@cert.esteri.it",
+    "Oggetto: RICHIESTA APPUNTAMENTO VISTO - Sig.ra HACHADINA Hafsa",
+    "Spett.le Consolato,",
+    "la Sig.ra Hachadina Hafsa e il marito sig. ABDULMONIM ABKAR ALI chiedono un appuntamento.",
+  ].forEach((riga, i) => p2.drawText(riga, { x: 40, y: 800 - i * 16, size: 11, font: f2 }));
+  await page.getByLabel("PDF della PEC").setInputFiles({ name: "altro.pdf", mimeType: "application/pdf", buffer: Buffer.from(await altro.save()) });
+  await expect(page.getByText(/Il modello era di Hachadina Hafsa/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/altre persone citate \(ABDULMONIM ABKAR ALI\)/)).toBeVisible();
+  await expect(page.locator("input[name=oggetto]")).toHaveValue("RICHIESTA APPUNTAMENTO VISTO - Sig.ra MODELLATA Ines");
+  await expect(page.locator("textarea[name=testo]")).toHaveValue(/la Sig\.ra Modellata Ines e il marito/);
 });
 
 test("PEC salvate in PDF come allo studio: invio riconosciuto dal nome delle ricevute; cliccando una ricevuta si usa l'invio", async ({ page }) => {

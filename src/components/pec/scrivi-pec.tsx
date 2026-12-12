@@ -2,10 +2,18 @@
 
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { FileUp, Mail, Search, X } from "lucide-react";
+import { FileUp, Mail, Search, Sparkles, X } from "lucide-react";
 import { inviaSenzaReset } from "@/lib/form";
 import { data as fmtData } from "@/lib/format";
-import { cercaPecInviate, documentiPecCliente, inviaNuovaPec, modelloDaDocumento, modelloDaPdfCaricato, preparaDaPec } from "@/app/(app)/pec/actions";
+import {
+  adattaConAi,
+  cercaPecInviate,
+  documentiPecCliente,
+  inviaNuovaPec,
+  modelloDaDocumento,
+  modelloDaPdfCaricato,
+  preparaDaPec,
+} from "@/app/(app)/pec/actions";
 
 type Trovata = Awaited<ReturnType<typeof cercaPecInviate>>[number];
 type DocPec = Awaited<ReturnType<typeof documentiPecCliente>>[number];
@@ -25,6 +33,7 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
   const [fonte, setFonte] = useState<Fonte>("documenti");
   const [docPec, setDocPec] = useState<DocPec[] | null>(null);
   const [filtroDoc, setFiltroDoc] = useState("");
+  const [scelti, setScelti] = useState<string[]>([]); // allegati: restano scelti anche quando il testo viene ricaricato
   const [lettura, avvia] = useTransition();
   const router = useRouter();
   const [stato, azione, inCorso] = useActionState(async (prec: { errore?: string; ok?: string } | null, fd: FormData) => {
@@ -233,14 +242,36 @@ export function ScriviPec({ clientId, caseId, documenti }: { clientId: string; c
             <div className="grid max-h-40 gap-1 overflow-y-auto rounded-md border border-slate-200 p-2 sm:grid-cols-2">
               {documenti.map((d) => (
                 <label key={d.id} className="flex items-center gap-2 text-sm">
-                  <input type="checkbox" name="allegati" value={d.id} />
+                  <input
+                    type="checkbox"
+                    name="allegati"
+                    value={d.id}
+                    checked={scelti.includes(d.id)}
+                    onChange={(e) => setScelti((x) => (e.target.checked ? [...x, d.id] : x.filter((y) => y !== d.id)))}
+                  />
                   <span className="truncate">{d.nome}</span>
                 </label>
               ))}
             </div>
           </fieldset>
         )}
-        <div className="flex items-center justify-end gap-2 sm:col-span-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:col-span-2">
+          <button
+            type="button"
+            className="btn-secondary mr-auto"
+            disabled={lettura}
+            title="Cambia familiari, date, luoghi e numeri del vecchio cliente con quelli di questo cliente (dal diario e dai documenti)"
+            onClick={(e) => {
+              const f = new FormData(e.currentTarget.form!);
+              const destinatario = String(f.get("destinatario") ?? "");
+              avvia(async () => {
+                const r = await adattaConAi(clientId, caseId, String(f.get("oggetto") ?? ""), String(f.get("testo") ?? ""));
+                usa(r.errore ? r : { ...r, destinatario });
+              });
+            }}
+          >
+            <Sparkles size={16} /> {lettura ? "Adattamento…" : "Adatta con l'AI"}
+          </button>
           {stato?.errore && <span className="text-sm text-red-600">{stato.errore}</span>}
           <button type="button" className="btn-ghost" onClick={() => setAperto(false)}>
             Annulla

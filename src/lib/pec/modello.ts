@@ -52,6 +52,20 @@ export function adattaPec(testo: string, da: DatiCliente | null, a: DatiCliente)
     }
   }
   const daControllare: string[] = [];
+  // persone citate («il sig. ABDULMONIM ABKAR ALI», «la sig.ra Rossi Anna») che non sono il cliente: familiari del vecchio cliente?
+  const suoi = new Set(`${a.nome} ${a.cognome}`.toLowerCase().split(/\s+/));
+  const altri = new Set<string>();
+  for (const m of out.matchAll(/\b(?:sig(?:\.?\s?(?:ra|ri|g\.?ri|na))?\.?|signor[ae]?|coniuge|marito|moglie|figli[oa]?)\s+((?:\p{Lu}[\p{L}'’-]+\s?){2,4})/gu)) {
+    const nome = m[1].trim();
+    if (
+      nome
+        .toLowerCase()
+        .split(/\s+/)
+        .some((w) => !suoi.has(w))
+    )
+      altri.add(nome);
+  }
+  if (altri.size) daControllare.push(`altre persone citate (${[...altri].slice(0, 4).join(", ")})`);
   if (/\bCUI\b/i.test(out)) daControllare.push("CUI");
   if (/vestanet/i.test(out)) daControllare.push("numero Vestanet");
   if (/\bprot(?:ocollo)?\.?\s*(?:n\.?|nr\.?)?\s*\d/i.test(out)) daControllare.push("numero di protocollo");
