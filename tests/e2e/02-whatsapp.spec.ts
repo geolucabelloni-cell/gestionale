@@ -180,3 +180,64 @@ test("Callbell: webhook con codice segreto, risposta AI tramite Callbell", async
   );
   expect(msg).toEqual({ direzione: "out", stato_invio: "read" });
 });
+
+test("Callbell: messaggi che il webhook non ha consegnato vengono recuperati, senza risposta automatica fuori tempo", async ({ page }) => {
+  // la sede è già collegata a Callbell (prova precedente)
+  const prima = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  const dopo = new Date(Date.now() - 2 * 3_600_000).toISOString();
+  await fetch("http://127.0.0.1:4010/__callbell/conversazione", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      contatto: { uuid: "cb-contatto-perso", name: "Ousmane", phoneNumber: "+39 340 000 0055" },
+      messaggi: [
+        { uuid: "cb-perso-1", text: "Buongiorno, è pronto il permesso?", status: "received", createdAt: prima, from: "393400000055", to: "390200000000" },
+        { createdAt: prima, status: "note", text: "Conversazione assegnata", from: "x", to: "x" },
+        { uuid: "cb-perso-2", text: "Grazie", status: "received", createdAt: dopo, from: "393400000055", to: "390200000000" },
+      ],
+    }),
+  });
+  const inviatiPrima = (await registroServizi()).filter((r) => r.url === "/cb/v1/messages/send").length;
+  await accedi(page);
+  await page.goto("/whatsapp");
+  const recuperato = await attendi(
+    async () => (await db.from("whatsapp_messages").select("created_at, da_gestire, ai_motivo").eq("wa_message_id", "cb-perso-1").maybeSingle()).data,
+    "messaggio recuperato da Callbell",
+  );
+  // con l'ora in cui il cliente l'ha scritto, da gestire da un operatore
+  expect(Date.parse(recuperato.created_at)).toBe(Date.parse(prima));
+  await expect
+    .poll(async () => (await db.from("whatsapp_messages").select("da_gestire").eq("wa_message_id", "cb-perso-1").single()).data!.da_gestire)
+    .toBe(true);
+  expect((await db.from("whatsapp_messages").select("id").eq("wa_message_id", "cb-perso-2").maybeSingle()).data).toBeTruthy();
+  // nessuna risposta automatica a messaggi vecchi, nessun doppione al giro successivo
+  await page.reload();
+  await page.waitForTimeout(2000);
+  expect((await registroServizi()).filter((r) => r.url === "/cb/v1/messages/send").length).toBe(inviatiPrima);
+  expect((await db.from("whatsapp_messages").select("id").like("wa_message_id", "cb-perso-%")).data).toHaveLength(2);
+  // la conversazione aperta si aggiorna da sola: un nuovo messaggio compare senza ricaricare la pagina
+  await page.goto(`/whatsapp/393400000055?sede=${await sedeDiProva()}`);
+  await expect(page.getByText("è pronto il permesso?")).toBeVisible();
+  const url = (
+    await db
+      .from("office_secrets")
+      .select("callbell_webhook_token")
+      .eq("office_id", await sedeDiProva())
+      .single()
+  ).data!.callbell_webhook_token;
+  await fetch(`${new URL(page.url()).origin}/api/callbell/webhook/${await sedeDiProva()}?token=${url}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      event: "message_created",
+      payload: {
+        uuid: "cb-nuovo-live",
+        text: "Arrivo alle 15",
+        status: "received",
+        from: "+393400000055",
+        contact: { name: "Ousmane", phoneNumber: "+393400000055" },
+      },
+    }),
+  });
+  await expect(page.getByText("Arrivo alle 15")).toBeVisible({ timeout: 35_000 });
+});

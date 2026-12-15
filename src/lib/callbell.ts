@@ -79,7 +79,7 @@ export function leggiEventoCallbell(body: unknown): EventoCallbell {
   const inArrivo = status === "received" || (!!telContatto && !!from && from.replace(/\D/g, "") === telContatto.replace(/\D/g, ""));
   const telefono = (telContatto ?? (inArrivo ? from : to) ?? "").replace(/\D/g, "");
   const allegati = (Array.isArray(p.attachments) ? p.attachments : [])
-    .map((a) => (typeof a === "string" ? a : str((a as Obj)?.url) ?? str((a as Obj)?.payload)))
+    .map((a) => (typeof a === "string" ? a : (str((a as Obj)?.url) ?? str((a as Obj)?.payload))))
     .filter((x): x is string => !!x);
   return {
     tipo: "messaggio",
@@ -91,4 +91,59 @@ export function leggiEventoCallbell(body: unknown): EventoCallbell {
     inArrivo,
     canale: str(p.channel),
   };
+}
+
+// ---------------------------------------------------------------------
+// Recupero dei messaggi che il webhook non ha consegnato (gestionale irraggiungibile, link sbagliato…)
+// ---------------------------------------------------------------------
+export type ContattoCallbell = { uuid: string; name: string | null; phoneNumber: string | null; lastInboundMessageAt: string | null };
+export type MessaggioCallbell = Obj & { uuid?: string; createdAt?: string; status?: string };
+
+async function leggi(token: string, percorso: string) {
+  const res = await fetch(`${BASE}${percorso}`, {
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`Callbell ${percorso.split("?")[0]}: ${res.status}`);
+  return (await res.json()) as Obj;
+}
+
+/** Contatti che hanno scritto dopo `dal` (ISO), il più recente per primo. */
+export async function contattiConMessaggiDal(token: string, dal: string, maxPagine = 10): Promise<ContattoCallbell[]> {
+  const out: ContattoCallbell[] = [];
+  let dopo: string | null = null;
+  for (let i = 0; i < maxPagine; i++) {
+    const q = new URLSearchParams({ last_inbound_message_after: dal, order: "last_inbound_message_at" });
+    if (dopo) q.set("after", dopo);
+    const r = await leggi(token, `/contacts?${q}`);
+    for (const c of (Array.isArray(r.contacts) ? r.contacts : []) as Obj[]) {
+      const uuid = str(c.uuid);
+      if (uuid) out.push({ uuid, name: str(c.name), phoneNumber: str(c.phoneNumber), lastInboundMessageAt: str(c.lastInboundMessageAt) });
+    }
+    dopo = str((r.meta as Obj | undefined)?.next);
+    if (!dopo) break;
+  }
+  return out;
+}
+
+/** Messaggi di un contatto più recenti di `finoA` (ISO), dal più vecchio al più nuovo. */
+export async function messaggiContatto(token: string, uuid: string, finoA: string, maxPagine = 5): Promise<MessaggioCallbell[]> {
+  const out: MessaggioCallbell[] = [];
+  const limite = Date.parse(finoA);
+  let dopo: string | null = null;
+  for (let i = 0; i < maxPagine; i++) {
+    const r = await leggi(token, `/contacts/${encodeURIComponent(uuid)}/messages${dopo ? `?after=${encodeURIComponent(dopo)}` : ""}`);
+    const pagina = (Array.isArray(r.messages) ? r.messages : []) as MessaggioCallbell[];
+    let finito = false;
+    for (const m of pagina) {
+      if (m.createdAt && Date.parse(m.createdAt) < limite) {
+        finito = true; // dal più nuovo al più vecchio: da qui in poi li abbiamo già
+        break;
+      }
+      out.push(m);
+    }
+    dopo = str((r.meta as Obj | undefined)?.next);
+    if (finito || !dopo) break;
+  }
+  return out.reverse();
 }

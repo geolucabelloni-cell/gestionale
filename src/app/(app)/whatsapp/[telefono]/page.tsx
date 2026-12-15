@@ -8,6 +8,7 @@ import { ChatWhatsapp } from "@/components/chat-whatsapp";
 import { canaleConfigurato, caricaSede } from "@/lib/whatsapp-service";
 import { Risposta } from "./risposta";
 import { AssociaCliente } from "./associa-cliente";
+import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
 
 export default async function ConversazionePage({ params, searchParams }: PageProps<"/whatsapp/[telefono]">) {
   const { telefono } = await params;
@@ -17,7 +18,13 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
   // sede: quella indicata, altrimenti quella dell'ultimo messaggio con questo numero
   let officeId = typeof sp.sede === "string" ? sp.sede : null;
   if (!officeId) {
-    const { data } = await supabase.from("whatsapp_messages").select("office_id").eq("telefono", telefono).order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const { data } = await supabase
+      .from("whatsapp_messages")
+      .select("office_id")
+      .eq("telefono", telefono)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     officeId = data?.office_id ?? null;
   }
   if (!officeId) {
@@ -30,7 +37,9 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
   const [{ data: recenti }, { data: cliente }, { data: sede }] = await Promise.all([
     supabase
       .from("whatsapp_messages")
-      .select("id, direzione, testo, tipo, created_at, ai_gestito, ai_categoria, ai_bozza, ai_motivo, da_gestire, document_id, stato_invio, nome_profilo, media_path")
+      .select(
+        "id, direzione, testo, tipo, created_at, ai_gestito, ai_categoria, ai_bozza, ai_motivo, da_gestire, document_id, stato_invio, nome_profilo, media_path",
+      )
       .eq("office_id", officeId)
       .eq("telefono", telefono)
       .order("created_at", { ascending: false })
@@ -50,6 +59,7 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
 
   return (
     <div className="mx-auto max-w-4xl">
+      <AggiornaDaSolo />
       <Link href="/whatsapp" className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
         <ArrowLeft size={16} /> Tutte le conversazioni
       </Link>

@@ -7,6 +7,7 @@ import { importazioneAttiva } from "@/lib/impostazioni";
 import { istanteFa } from "@/lib/format";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { recuperaCallbell } from "@/lib/callbell-recupero";
 import { controllaPec } from "@/lib/pec/elabora";
 import { inviaAutomatici } from "@/lib/pec/solleciti";
 
@@ -43,6 +44,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     if (profilo.ruolo !== "admin_rete") q = q.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
     for (const sede of (await q).data ?? [])
       await controllaPec(admin, sede.id, { inviaAutomatici: inviaAutomatici(admin, sede.id, sede.pec_indirizzo) }).catch((e) => console.error("[pec]", e));
+    // WhatsApp via Callbell: recupero dei messaggi che il webhook non ha consegnato (al massimo ogni 5 minuti)
+    let qc = admin.from("offices").select("id").eq("wa_provider", "callbell");
+    if (profilo.ruolo !== "admin_rete") qc = qc.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
+    for (const sede of (await qc).data ?? []) await recuperaCallbell(sede.id).catch((e) => console.error("[callbell] recupero", e));
   });
   const nomeStudio = process.env.NEXT_PUBLIC_NOME_STUDIO || "IOSTRANIERO";
 

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { richiediProfilo } from "@/lib/auth";
 import { dataOra } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
+import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
 
 export default async function WhatsappPage({ searchParams }: PageProps<"/whatsapp">) {
   const sp = await searchParams;
@@ -23,6 +24,7 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
 
   return (
     <div className="mx-auto max-w-4xl">
+      <AggiornaDaSolo />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">WhatsApp</h1>
@@ -46,7 +48,11 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
           </div>
         )}
         {conv?.map((c) => (
-          <Link key={`${c.office_id}-${c.telefono}`} href={`/whatsapp/${c.telefono}?sede=${c.office_id}`} className="flex items-center gap-3 p-4 hover:bg-slate-50">
+          <Link
+            key={`${c.office_id}-${c.telefono}`}
+            href={`/whatsapp/${c.telefono}?sede=${c.office_id}`}
+            className="flex items-center gap-3 p-4 hover:bg-slate-50"
+          >
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-green-100 font-semibold text-green-700">
               {(c.client_id ? nomi.get(c.client_id) : c.nome_profilo)?.charAt(0) ?? "#"}
             </div>

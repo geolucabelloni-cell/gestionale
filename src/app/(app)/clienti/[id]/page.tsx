@@ -17,6 +17,7 @@ import { euro } from "@/lib/importi";
 import { StrumentiAi } from "@/components/cliente/strumenti-ai";
 import { SchedaPraticheCliente } from "./scheda-pratiche";
 import { ColonnaLaterale, coloreScadenza, type ImpegnoLaterale, type PraticaLaterale } from "@/components/cliente/colonna-laterale";
+import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
 
 const SCHEDE = [
   { id: "pratiche", label: "Pratiche" },
@@ -243,7 +244,12 @@ export default async function ClientePage({ params, searchParams }: PageProps<"/
           {scheda === "documenti" && (
             <SchedaDocumenti clientId={c.id} officeId={c.office_id} pratiche={(tuttePratiche ?? []).map((x) => ({ id: x.id, tipo: x.tipo }))} />
           )}
-          {scheda === "whatsapp" && <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />}
+          {scheda === "whatsapp" && (
+            <>
+              <AggiornaDaSolo />
+              <SchedaWhatsapp clientId={c.id} telefono={c.telefono} />
+            </>
+          )}
           {scheda === "anagrafica" && <SchedaAnagrafica c={c} />}
         </Suspense>
       </div>

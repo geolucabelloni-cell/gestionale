@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { after, NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { leggiEventoCallbell, scaricaAllegatoCallbell } from "@/lib/callbell";
-import { elaboraMessaggio, registraInArrivo } from "@/lib/whatsapp-service";
+import { leggiEventoCallbell } from "@/lib/callbell";
+import { gestisciEventoCallbell } from "@/lib/callbell-recupero";
 
 export const maxDuration = 120;
 
@@ -29,48 +29,8 @@ export async function POST(req: NextRequest, ctx: RouteContext<"/api/callbell/we
     return new NextResponse("JSON non valido", { status: 400 });
   }
   const ev = leggiEventoCallbell(body);
-
-  if (ev.tipo === "stato") {
-    await db.from("whatsapp_messages").update({ stato_invio: ev.stato }).eq("wa_message_id", ev.id);
-  } else if (ev.tipo === "messaggio" && ev.telefono) {
-    if (ev.inArrivo) {
-      const id = await registraInArrivo(sede, {
-        idEsterno: ev.id,
-        telefono: ev.telefono,
-        nomeProfilo: ev.nome,
-        tipo: ev.allegati.length ? "document" : "text",
-        testo: ev.testo,
-      });
-      if (id) {
-        after(async () => {
-          // il primo allegato viene archiviato con il messaggio, gli altri come messaggi separati
-          const [primo, ...altri] = ev.allegati;
-          for (const [i, url] of altri.entries()) {
-            const idAltro = await registraInArrivo(sede, { idEsterno: `${ev.id}#${i + 1}`, telefono: ev.telefono, nomeProfilo: ev.nome, tipo: "document", testo: null });
-            if (idAltro) await elaboraMessaggio(idAltro, { scarica: () => scaricaAllegatoCallbell(url), filename: null, caption: null }).catch(console.error);
-          }
-          await elaboraMessaggio(id, primo ? { scarica: () => scaricaAllegatoCallbell(primo), filename: null, caption: null } : null).catch((e) =>
-            console.error("[callbell] elaborazione fallita", e),
-          );
-        });
-      }
-    } else {
-      // messaggio inviato dallo studio direttamente dall'app Callbell: lo registriamo per avere lo storico completo
-      const { data: cli } = await db.from("clients").select("id").eq("office_id", sede).eq("telefono", ev.telefono).is("eliminato_at", null).limit(1).maybeSingle();
-      const { error } = await db.from("whatsapp_messages").insert({
-        office_id: sede,
-        client_id: cli?.id ?? null,
-        wa_message_id: ev.id,
-        telefono: ev.telefono,
-        direzione: "out",
-        testo: ev.testo,
-        tipo: ev.allegati.length ? "document" : "text",
-        stato_invio: "sent",
-      });
-      if (!error) {
-        await db.from("whatsapp_messages").update({ da_gestire: false }).eq("office_id", sede).eq("telefono", ev.telefono).eq("da_gestire", true);
-      }
-    }
-  }
+  // registrazione subito; allegati e AI dopo aver risposto a Callbell
+  const { dopo } = await gestisciEventoCallbell(sede, ev);
+  if (dopo) after(dopo);
   return NextResponse.json({ ok: true });
 }

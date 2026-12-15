@@ -147,6 +147,8 @@ function rispostaAi(corpo) {
   return "SITUAZIONE:\n- Riepilogo di prova.";
 }
 
+const callbell = new Map();
+
 const json = (res, dati, stato = 200) => {
   res.writeHead(stato, { "content-type": "application/json" });
   res.end(JSON.stringify(dati));
@@ -163,7 +165,34 @@ http
       /* non JSON */
     }
     if (req.url === "/__registro") return json(res, registro);
-    if (req.url === "/__azzera") return ((registro = []), (pec = { arrivo: [], inviate: [], uid: 0 }), json(res, { ok: true }));
+    // Callbell finto: messaggi presenti in Callbell (anche quelli che il webhook non ha consegnato)
+    if (req.url === "/__callbell/conversazione" && req.method === "POST") {
+      callbell.set(corpo.contatto.uuid, corpo);
+      return json(res, { ok: true });
+    }
+    if (req.url.startsWith("/cb/v1/contacts") && req.method === "GET") {
+      const u = new URL(req.url, "http://x");
+      const parti = u.pathname.split("/"); // ["", "cb", "v1", "contacts", uuid?, "messages"?]
+      if (parti[5] === "messages") {
+        const conv = callbell.get(parti[4]);
+        const messaggi = [...(conv?.messaggi ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return json(res, { messages: messaggi, meta: { page: 1, pages: 1, next: null } });
+      }
+      const dal = u.searchParams.get("last_inbound_message_after") ?? "";
+      const contacts = [...callbell.values()]
+        .map((c) => ({
+          ...c.contatto,
+          lastInboundMessageAt:
+            c.messaggi
+              .filter((m) => m.status === "received")
+              .map((m) => m.createdAt)
+              .sort()
+              .pop() ?? null,
+        }))
+        .filter((c) => c.lastInboundMessageAt && c.lastInboundMessageAt >= dal);
+      return json(res, { contacts, meta: { page: 1, pages: 1, next: null } });
+    }
+    if (req.url === "/__azzera") return ((registro = []), (pec = { arrivo: [], inviate: [], uid: 0 }), callbell.clear(), json(res, { ok: true }));
     // le prove mettono una PEC nella casella finta
     if (req.url === "/__pec/arrivo" && req.method === "POST") {
       aggiungiPec("arrivo", await costruisciPec(corpo));

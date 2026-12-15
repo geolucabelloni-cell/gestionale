@@ -86,7 +86,7 @@ export async function aggiornaStato(stato: WaStato) {
 /** Salva un messaggio in arrivo e restituisce l'id del record (null se duplicato). */
 export async function registraInArrivo(
   officeId: string,
-  m: { idEsterno: string; telefono: string; nomeProfilo: string | null; tipo: string; testo: string | null },
+  m: { idEsterno: string; telefono: string; nomeProfilo: string | null; tipo: string; testo: string | null; creatoIl?: string },
 ) {
   const db = createAdminClient();
   const { data: cliente } = await db
@@ -110,6 +110,8 @@ export async function registraInArrivo(
       direzione: "in",
       tipo: m.tipo,
       testo: m.testo,
+      // messaggio recuperato in ritardo: conta l'ora in cui il cliente l'ha mandato
+      ...(m.creatoIl ? { created_at: m.creatoIl } : {}),
       // created_at = istante di ricezione (precisione al microsecondo): il timestamp di
       // WhatsApp è al secondo e non basta a capire quale messaggio è arrivato per ultimo
     })
@@ -123,7 +125,7 @@ export async function registraInArrivo(
 }
 
 /** Elaborazione lenta (download allegati + AI), da eseguire dopo aver risposto 200 a Meta. */
-export async function elaboraMessaggio(messageId: string, allegato: Allegato | null) {
+export async function elaboraMessaggio(messageId: string, allegato: Allegato | null, opz: { recuperato?: boolean } = {}) {
   const db = createAdminClient();
   const { data: rec } = await db.from("whatsapp_messages").select("*").eq("id", messageId).single();
   if (!rec) return;
@@ -137,6 +139,24 @@ export async function elaboraMessaggio(messageId: string, allegato: Allegato | n
     } catch (e) {
       console.error("[whatsapp] errore archiviazione allegato", e);
     }
+  }
+
+  // messaggio recuperato in ritardo (il webhook non l'aveva consegnato): niente risposta automatica fuori tempo,
+  // resta da gestire per un operatore, salvo che lo studio abbia già risposto (es. dall'app Callbell)
+  if (opz.recuperato) {
+    if (rec.tipo === "text" && soloConferma(rec.testo)) return;
+    const { count: risposte } = await db
+      .from("whatsapp_messages")
+      .select("id", { count: "exact", head: true })
+      .eq("office_id", rec.office_id)
+      .eq("telefono", rec.telefono)
+      .eq("direzione", "out")
+      .gt("created_at", rec.created_at);
+    await db
+      .from("whatsapp_messages")
+      .update({ da_gestire: !risposte, ai_motivo: "Messaggio recuperato da Callbell (non era arrivato subito): controlla se serve rispondere" })
+      .eq("id", rec.id);
+    return;
   }
 
   // 2. Messaggi raggruppati: aspetta e verifica che questo sia ancora l'ultimo messaggio del cliente
