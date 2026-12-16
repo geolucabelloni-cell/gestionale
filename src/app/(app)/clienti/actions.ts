@@ -8,7 +8,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { richiediProfilo } from "@/lib/auth";
 import { normalizzaTelefono } from "@/lib/telefono";
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
-import { analizzaDocumento, BUCKET, percorsoStorage } from "@/lib/documenti";
+import { analizzaDocumento, BUCKET } from "@/lib/documenti";
+import { collegaChatAlCliente } from "@/lib/whatsapp-clienti";
 import { applicaChecklistPredefinita } from "@/lib/checklist";
 import { aggiornaConVersione } from "@/lib/concorrenza";
 import { ETICHETTE_CLIENTE, ETICHETTE_PRATICA } from "@/lib/etichette-campi";
@@ -121,56 +122,16 @@ export async function associaMessaggiWhatsapp(clientId: string) {
   // verifica accesso con la sessione dell'utente (RLS)
   const { data: cli } = await supabase.from("clients").select("id, office_id, telefono").eq("id", clientId).single();
   if (!cli?.telefono) return;
-  const admin = createAdminClient();
-  const { data: orfani } = await admin
-    .from("whatsapp_messages")
-    .select("id, media_path, media_mime, created_at, testo")
-    .eq("office_id", cli.office_id)
-    .eq("telefono", cli.telefono)
-    .is("client_id", null);
-  if (!orfani?.length) return;
+  const nuovi = await collegaChatAlCliente(createAdminClient(), cli.office_id, cli.telefono, clientId);
+  // ora che si sa di chi sono, i documenti vanno nella cartella e nella pratica giuste (dopo la risposta)
+  if (nuovi.length) after(() => smistaDocumenti(nuovi));
+}
 
-  const { data: cartellaWa } = await admin.from("folders").select("id").eq("client_id", clientId).ilike("nome", "whatsapp").is("parent_id", null).maybeSingle();
-  for (const m of orfani) {
-    let documentId: string | null = null;
-    if (m.media_path) {
-      const nome = m.media_path
-        .split("/")
-        .pop()!
-        .replace(/^[0-9a-f-]{36}-/, "");
-      const nuovo = percorsoStorage(cli.office_id, clientId, nome);
-      const mv = await admin.storage.from(BUCKET).move(m.media_path, nuovo);
-      if (!mv.error) {
-        const { data: doc } = await admin
-          .from("documents")
-          .insert({
-            client_id: clientId,
-            office_id: cli.office_id,
-            folder_id: cartellaWa?.id ?? null,
-            nome,
-            storage_path: nuovo,
-            mime_type: m.media_mime,
-            origine: "whatsapp",
-          })
-          .select("id")
-          .single();
-        documentId = doc?.id ?? null;
-      }
-    }
-    await admin
-      .from("whatsapp_messages")
-      .update({ client_id: clientId, ...(documentId ? { document_id: documentId, media_path: null } : {}) })
-      .eq("id", m.id);
-    // ora che si sa di chi è, il documento va nella cartella e nella pratica giuste (dopo la risposta)
-    if (documentId) {
-      const id = documentId;
-      after(() =>
-        analizzaDocumento(createAdminClient(), id, { sposta: true, rinomina: true, smista: true, nota: m.testo }).catch((e) =>
-          console.error("[whatsapp] smistamento", e),
-        ),
-      );
-    }
-  }
+/** Foto e documenti WhatsApp appena collegati a un cliente: lettura con l'AI e smistamento. */
+async function smistaDocumenti(ids: string[]) {
+  const admin = createAdminClient();
+  for (const id of ids)
+    await analizzaDocumento(admin, id, { sposta: true, rinomina: true, smista: true }).catch((e) => console.error("[whatsapp] smistamento", e));
 }
 
 export async function eliminaCliente(clientId: string) {

@@ -6,6 +6,7 @@ import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { analizzaDocumento, BUCKET, estensione, nomeFileSicuro, percorsoStorage } from "@/lib/documenti";
 import { inviaTesto, scaricaMedia, testoDelMessaggio, type WaMessaggio, type WaStato } from "@/lib/whatsapp";
 import { inviaTestoCallbell } from "@/lib/callbell";
+import { trovaClientePerWhatsapp } from "@/lib/whatsapp-clienti";
 
 /** Attesa prima di rispondere: se il cliente scrive più messaggi di fila si risponde una volta sola. */
 const ATTESA_RAGGRUPPAMENTO_MS = Number(process.env.WHATSAPP_ATTESA_MS ?? 8000);
@@ -89,15 +90,8 @@ export async function registraInArrivo(
   m: { idEsterno: string; telefono: string; nomeProfilo: string | null; tipo: string; testo: string | null; creatoIl?: string },
 ) {
   const db = createAdminClient();
-  const { data: cliente } = await db
-    .from("clients")
-    .select("id")
-    .eq("office_id", officeId)
-    .eq("telefono", m.telefono)
-    .is("eliminato_at", null)
-    .order("created_at")
-    .limit(1)
-    .maybeSingle();
+  // telefono in anagrafica, altri telefoni nelle note, chat già collegata o tag dello studio nel nome del contatto
+  const cliente = await trovaClientePerWhatsapp(db, officeId, m.telefono, m.nomeProfilo);
 
   const { data: msg, error } = await db
     .from("whatsapp_messages")

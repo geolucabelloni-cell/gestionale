@@ -339,15 +339,18 @@ async function SchedaWhatsapp({ clientId, telefono }: { clientId: string; telefo
   const supabase = await createClient();
   const { data: messaggi } = await supabase
     .from("whatsapp_messages")
-    .select("id, direzione, testo, tipo, created_at, ai_gestito, ai_categoria, da_gestire, document_id, stato_invio")
+    .select("id, direzione, testo, tipo, created_at, ai_gestito, ai_categoria, da_gestire, document_id, stato_invio, telefono, office_id")
     .eq("client_id", clientId)
     .order("created_at", { ascending: false })
     .limit(300); // gli ultimi 300 (poi in ordine di data, dal più vecchio)
+  // il cliente può scrivere da più numeri: si risponde a quello da cui ha scritto per ultimo
+  const ultimo = messaggi?.[0];
+  const numero = ultimo?.telefono ?? telefono;
   return (
     <div className="card p-4">
-      {telefono && (
+      {numero && (
         <div className="mb-3 flex justify-end">
-          <Link href={`/whatsapp/${telefono}`} className="btn-primary">
+          <Link href={`/whatsapp/${numero}${ultimo ? `?sede=${ultimo.office_id}` : ""}`} className="btn-primary">
             Apri conversazione e rispondi
           </Link>
         </div>

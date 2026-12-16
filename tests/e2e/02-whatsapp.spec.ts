@@ -132,6 +132,56 @@ test("documento mandato su WhatsApp: cartella giusta, pratica giusta, spuntato n
   expect(dubbio.case_id).toBeNull();
 });
 
+test("chat riconosciuta dal tag nel nome del contatto o dagli altri telefoni, anche con un numero diverso dall'anagrafica", async ({ page, baseURL }) => {
+  const sede = await sedeDiProva();
+  const nuovoCliente = async (nome: string, cognome: string, extra: Record<string, unknown>) =>
+    (
+      await db
+        .from("clients")
+        .insert({ office_id: sede, nome, cognome, ...extra })
+        .select("id")
+        .single()
+    ).data!.id as string;
+  // in anagrafica c'è un altro numero, ma il nome del contatto ha il tag dello studio
+  const aboelnaga = await nuovoCliente("Yahia", "Aboelnaga", { telefono: "393270000001", tags: ["2438ss"] });
+  await webhookMeta(baseURL!, "393279714373", "2438ss /ABOELNAGA YAHIA MOHAMED ABOELNAGA/PROT SPEC", { type: "text", text: { body: "مش بتردي ليه" } });
+  const msg = await attendi(
+    async () => (await db.from("whatsapp_messages").select("client_id").eq("telefono", "393279714373").maybeSingle()).data,
+    "messaggio registrato",
+  );
+  expect(msg.client_id).toBe(aboelnaga);
+  // tag di una famiglia: decide il cognome nel nome del contatto
+  await nuovoCliente("Karim", "Ben Ali", { tags: ["3333ss"] });
+  const sara = await nuovoCliente("Sara", "Benna", { tags: ["3333ss"] });
+  await webhookMeta(baseURL!, "393279714374", "3333ss BENNA Sara", { type: "text", text: { body: "Buongiorno" } });
+  await expect
+    .poll(async () => (await db.from("whatsapp_messages").select("client_id").eq("telefono", "393279714374").maybeSingle()).data?.client_id)
+    .toBe(sara);
+  // secondo numero scritto nelle note (dall'importazione di TeamSystem)
+  const note = await nuovoCliente("Ines", "Altronumero", { telefono: "393270000002", note_generali: "Altri telefoni (da TeamSystem): +393279714375" });
+  await webhookMeta(baseURL!, "393279714375", "Ines", { type: "text", text: { body: "Ciao" } });
+  await expect
+    .poll(async () => (await db.from("whatsapp_messages").select("client_id").eq("telefono", "393279714375").maybeSingle()).data?.client_id)
+    .toBe(note);
+
+  // chat arrivata prima che il cliente avesse il tag: si collega da sola al giro successivo
+  await db
+    .from("whatsapp_messages")
+    .insert({ office_id: sede, telefono: "393279714376", direzione: "in", testo: "Salve", nome_profilo: "4444ss Tardivo", wa_message_id: "tardivo-1" });
+  const tardivo = await nuovoCliente("Marco", "Tardivo", { tags: ["4444ss"] });
+  await accedi(page);
+  await page.goto("/whatsapp?filtro=tutte");
+  await expect
+    .poll(async () => (await db.from("whatsapp_messages").select("client_id").eq("wa_message_id", "tardivo-1").single()).data!.client_id)
+    .toBe(tardivo);
+
+  // la chat mostra il cliente, non «Crea anagrafica»
+  await page.goto(`/whatsapp/393279714373?sede=${sede}`);
+  await expect(page.getByText("Aboelnaga Yahia", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Scheda cliente" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Crea anagrafica" })).toHaveCount(0);
+});
+
 test("Callbell: webhook con codice segreto, risposta AI tramite Callbell", async ({ page }) => {
   await accedi(page);
   await page.goto("/impostazioni");

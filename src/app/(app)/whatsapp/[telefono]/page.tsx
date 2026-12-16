@@ -10,6 +10,28 @@ import { Risposta } from "./risposta";
 import { AssociaCliente } from "./associa-cliente";
 import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
 
+/** Il cliente della chat: quello a cui sono collegati i messaggi (anche con un altro numero), altrimenti per telefono. */
+async function clienteDellaChat(supabase: Awaited<ReturnType<typeof createClient>>, officeId: string, telefono: string) {
+  const { data: m } = await supabase
+    .from("whatsapp_messages")
+    .select("clients(id, nome, cognome)")
+    .eq("office_id", officeId)
+    .eq("telefono", telefono)
+    .not("client_id", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (m?.clients) return { data: m.clients };
+  return supabase
+    .from("clients")
+    .select("id, nome, cognome")
+    .eq("office_id", officeId)
+    .eq("telefono", telefono)
+    .is("eliminato_at", null)
+    .limit(1)
+    .maybeSingle();
+}
+
 export default async function ConversazionePage({ params, searchParams }: PageProps<"/whatsapp/[telefono]">) {
   const { telefono } = await params;
   const sp = await searchParams;
@@ -44,7 +66,7 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
       .eq("telefono", telefono)
       .order("created_at", { ascending: false })
       .limit(300), // gli ultimi 300 (poi in ordine di data, dal più vecchio)
-    supabase.from("clients").select("id, nome, cognome").eq("office_id", officeId).eq("telefono", telefono).limit(1).maybeSingle(),
+    clienteDellaChat(supabase, officeId, telefono),
     supabase.from("offices").select("nome").eq("id", officeId).single(),
   ]);
 

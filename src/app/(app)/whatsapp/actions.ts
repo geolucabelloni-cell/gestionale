@@ -1,14 +1,16 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { richiediProfilo } from "@/lib/auth";
 import { canaleConfigurato, caricaSede, inviaTestoSede } from "@/lib/whatsapp-service";
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { generaRispostaWhatsapp, AiNonConfigurata } from "@/lib/ai/claude";
-import { associaMessaggiWhatsapp } from "@/app/(app)/clienti/actions";
 import { queryClienti } from "@/lib/ricerca";
+import { collegaChatAlCliente } from "@/lib/whatsapp-clienti";
+import { analizzaDocumento } from "@/lib/documenti";
 
 /** Verifica con la sessione dell'utente (RLS) che possa accedere alla sede. */
 async function verificaSede(officeId: string) {
@@ -45,7 +47,14 @@ export async function inviaRisposta(officeId: string, telefono: string, testo: s
   } catch (e) {
     return { errore: e instanceof Error ? e.message : "Invio non riuscito" };
   }
-  const { data: cli } = await db.from("clients").select("id").eq("office_id", officeId).eq("telefono", telefono).is("eliminato_at", null).limit(1).maybeSingle();
+  const { data: cli } = await db
+    .from("clients")
+    .select("id")
+    .eq("office_id", officeId)
+    .eq("telefono", telefono)
+    .is("eliminato_at", null)
+    .limit(1)
+    .maybeSingle();
   await db.from("whatsapp_messages").insert({
     office_id: officeId,
     client_id: cli?.id ?? null,
@@ -106,11 +115,23 @@ export async function rigeneraBozza(officeId: string, telefono: string) {
 export async function associaACliente(officeId: string, telefono: string, clientId: string) {
   await richiediProfilo();
   const supabase = await createClient();
-  const { data: cli } = await supabase.from("clients").select("id, office_id, telefono").eq("id", clientId).single();
+  const { data: cli } = await supabase.from("clients").select("id, office_id, telefono, note_generali").eq("id", clientId).single();
   if (!cli || cli.office_id !== officeId) return { errore: "Cliente non valido per questa sede" };
   if (!cli.telefono) await supabase.from("clients").update({ telefono }).eq("id", clientId);
-  else if (cli.telefono !== telefono) return { errore: `Il cliente ha già un altro numero (+${cli.telefono}). Modificalo in anagrafica.` };
-  await associaMessaggiWhatsapp(clientId);
+  else if (cli.telefono !== telefono && !cli.note_generali?.includes(telefono))
+    // un cliente può scrivere da più numeri (il suo, del coniuge…): il numero resta annotato per riconoscerlo da solo
+    await supabase
+      .from("clients")
+      .update({ note_generali: [cli.note_generali, `Altri numeri WhatsApp: +${telefono}`].filter(Boolean).join("\n") })
+      .eq("id", clientId);
+  const nuovi = await collegaChatAlCliente(createAdminClient(), officeId, telefono, clientId);
+  if (nuovi.length)
+    after(async () => {
+      for (const id of nuovi)
+        await analizzaDocumento(createAdminClient(), id, { sposta: true, rinomina: true, smista: true }).catch((e) =>
+          console.error("[whatsapp] smistamento", e),
+        );
+    });
   revalidatePath(`/whatsapp/${telefono}`);
   return { ok: "Conversazione associata" };
 }

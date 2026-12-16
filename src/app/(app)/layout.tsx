@@ -8,6 +8,7 @@ import { istanteFa } from "@/lib/format";
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recuperaCallbell } from "@/lib/callbell-recupero";
+import { collegaChatSenzaClienteOgni } from "@/lib/whatsapp-clienti";
 import { controllaPec } from "@/lib/pec/elabora";
 import { inviaAutomatici } from "@/lib/pec/solleciti";
 
@@ -44,6 +45,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     if (profilo.ruolo !== "admin_rete") q = q.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
     for (const sede of (await q).data ?? [])
       await controllaPec(admin, sede.id, { inviaAutomatici: inviaAutomatici(admin, sede.id, sede.pec_indirizzo) }).catch((e) => console.error("[pec]", e));
+    // chat WhatsApp ancora senza cliente: riconosciute dal tag nel nome del contatto o dagli altri telefoni (ogni 10 minuti)
+    let qw = admin.from("offices").select("id");
+    if (profilo.ruolo !== "admin_rete") qw = qw.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
+    for (const sede of (await qw).data ?? []) await collegaChatSenzaClienteOgni(sede.id).catch((e) => console.error("[whatsapp] collega chat", e));
     // WhatsApp via Callbell: recupero dei messaggi che il webhook non ha consegnato (al massimo ogni 5 minuti)
     let qc = admin.from("offices").select("id").eq("wa_provider", "callbell");
     if (profilo.ruolo !== "admin_rete") qc = qc.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
