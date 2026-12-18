@@ -17,6 +17,7 @@ export type RigaPec = {
   allegati: unknown;
   client_id: string | null;
   case_id: string | null;
+  office_id: string;
   smistamento: string;
   ai_riassunto: string | null;
   ai_motivo: string | null;
@@ -32,6 +33,7 @@ export function ElencoPec({
   pratiche,
   vuoto,
   smista,
+  altreSedi,
 }: {
   messaggi: RigaPec[];
   stati?: Map<string, StatoConsegna>;
@@ -39,6 +41,8 @@ export function ElencoPec({
   pratiche?: Map<string, string>;
   vuoto: string;
   smista?: boolean;
+  /** PEC di clienti registrati in un'altra sede: la sede e (se l'utente la vede) il cliente da proporre */
+  altreSedi?: Map<string, { sede: string; cliente: { id: string; nome: string; cognome: string } | null }>;
 }) {
   if (!messaggi.length) return <p className="card px-4 py-8 text-center text-sm text-slate-500">{vuoto}</p>;
   return (
@@ -105,7 +109,15 @@ export function ElencoPec({
             {smista && m.smistamento === "da_smistare" && (
               <div className="pt-1">
                 {m.ai_motivo && <p className="mb-1 text-xs text-amber-700">{m.ai_motivo}</p>}
-                <SmistaPec pecId={m.id} suggerito={cliente ?? null} />
+                {altreSedi?.get(m.id) && (
+                  <p className="mb-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900" role="note">
+                    ⚠️ È cliente della sede {altreSedi.get(m.id)!.sede}
+                    {altreSedi.get(m.id)!.cliente
+                      ? `: ${altreSedi.get(m.id)!.cliente!.cognome} ${altreSedi.get(m.id)!.cliente!.nome}. Assegnandola, la PEC passa a quella sede.`
+                      : ". Non lavori in quella sede: chiedi alla sede centrale di assegnarla, senza creare un doppione."}
+                  </p>
+                )}
+                <SmistaPec pecId={m.id} suggerito={cliente ?? altreSedi?.get(m.id)?.cliente ?? null} />
               </div>
             )}
           </li>

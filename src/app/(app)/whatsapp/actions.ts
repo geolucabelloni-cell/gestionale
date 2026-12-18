@@ -5,11 +5,11 @@ import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { richiediProfilo } from "@/lib/auth";
-import { canaleConfigurato, caricaSede, inviaTestoSede } from "@/lib/whatsapp-service";
+import { canaleConfigurato, caricaSede, inviaTestoSede, sedeConCanale } from "@/lib/whatsapp-service";
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { generaRispostaWhatsapp, AiNonConfigurata } from "@/lib/ai/claude";
 import { queryClienti } from "@/lib/ricerca";
-import { collegaChatAlCliente } from "@/lib/whatsapp-clienti";
+import { collegaChatAlCliente, trovaClientePerWhatsapp } from "@/lib/whatsapp-clienti";
 import { analizzaDocumento } from "@/lib/documenti";
 
 /** Verifica con la sessione dell'utente (RLS) che possa accedere alla sede. */
@@ -23,7 +23,7 @@ export async function inviaRisposta(officeId: string, telefono: string, testo: s
   const profilo = await richiediProfilo();
   if (!testo.trim()) return { errore: "Messaggio vuoto" };
   await verificaSede(officeId);
-  const sede = await caricaSede(officeId);
+  const sede = await sedeConCanale(officeId, telefono);
   if (!sede || !canaleConfigurato(sede)) return { errore: "Canale WhatsApp della sede non configurato (Impostazioni sede)" };
 
   const db = createAdminClient();
@@ -47,14 +47,7 @@ export async function inviaRisposta(officeId: string, telefono: string, testo: s
   } catch (e) {
     return { errore: e instanceof Error ? e.message : "Invio non riuscito" };
   }
-  const { data: cli } = await db
-    .from("clients")
-    .select("id")
-    .eq("office_id", officeId)
-    .eq("telefono", telefono)
-    .is("eliminato_at", null)
-    .limit(1)
-    .maybeSingle();
+  const cli = await trovaClientePerWhatsapp(db, officeId, telefono, null);
   await db.from("whatsapp_messages").insert({
     office_id: officeId,
     client_id: cli?.id ?? null,
@@ -141,4 +134,60 @@ export async function cercaClienti(q: string) {
   const supabase = await createClient();
   const { data } = await queryClienti(supabase, q, false).select("id, nome, cognome, telefono, office_id").order("cognome").limit(10);
   return data ?? [];
+}
+
+/** Controlla con la sessione dell'utente (regole del database) che veda il cliente; restituisce la sua sede. */
+async function clienteVisibile(clientId: string) {
+  const supabase = await createClient();
+  const { data } = await supabase.from("clients").select("id, office_id").eq("id", clientId).is("eliminato_at", null).maybeSingle();
+  return data;
+}
+
+async function smistaDocumentiChat(ids: string[]) {
+  for (const id of ids)
+    await analizzaDocumento(createAdminClient(), id, { sposta: true, rinomina: true, smista: true }).catch((e) => console.error("[whatsapp] smistamento", e));
+}
+
+/**
+ * Chat arrivata a una sede ma il cliente è di un'altra: la chat passa alla sede del cliente.
+ * Le risposte partono comunque dal numero a cui il cliente ha scritto; i messaggi successivi vanno direttamente lì.
+ */
+export async function trasferisciChat(daSede: string, telefono: string, clientId: string) {
+  const p = await richiediProfilo();
+  await verificaSede(daSede);
+  const cli = await clienteVisibile(clientId);
+  if (!cli) return { errore: "Non lavori nella sede del cliente: chiedi alla sede centrale" };
+  const db = createAdminClient();
+  // il numero a cui ha scritto resta quello da cui rispondere
+  await db.from("whatsapp_messages").update({ canale_office_id: daSede }).eq("office_id", daSede).eq("telefono", telefono).is("canale_office_id", null);
+  await db.from("whatsapp_messages").update({ office_id: cli.office_id }).eq("office_id", daSede).eq("telefono", telefono);
+  const nuovi = await collegaChatAlCliente(db, cli.office_id, telefono, clientId);
+  if (nuovi.length) after(() => smistaDocumentiChat(nuovi));
+  await db
+    .from("audit_log")
+    .insert({
+      azione: "chat_trasferita_sede",
+      entita: "clients",
+      entita_id: clientId,
+      office_id: cli.office_id,
+      user_id: p.id,
+      dettagli: { da: daSede, telefono },
+    });
+  revalidatePath("/whatsapp");
+  return { ok: "Chat trasferita", url: `/whatsapp/${telefono}?sede=${cli.office_id}` };
+}
+
+/** Il cliente (con pratiche, documenti, diario…) passa nella sede a cui ha scritto; la chat si collega a lui. */
+export async function spostaClienteQui(quiSede: string, telefono: string, clientId: string) {
+  await richiediProfilo();
+  await verificaSede(quiSede);
+  if (!(await clienteVisibile(clientId))) return { errore: "Non lavori nella sede del cliente: chiedi alla sede centrale" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("sposta_cliente_sede", { cliente: clientId, sede: quiSede });
+  if (error) return { errore: "Spostamento non riuscito: servono entrambe le sedi" };
+  const nuovi = await collegaChatAlCliente(createAdminClient(), quiSede, telefono, clientId);
+  if (nuovi.length) after(() => smistaDocumentiChat(nuovi));
+  revalidatePath("/whatsapp");
+  revalidatePath(`/clienti/${clientId}`);
+  return { ok: "Cliente spostato in questa sede", url: `/whatsapp/${telefono}?sede=${quiSede}` };
 }

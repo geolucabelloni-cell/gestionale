@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { richiediProfilo } from "@/lib/auth";
+import { richiediProfilo, sedeScelta } from "@/lib/auth";
 import { romaToISO } from "@/lib/tempo";
 import { normalizzaTelefono } from "@/lib/telefono";
 import type { Database } from "@/lib/database.types";
@@ -65,11 +65,14 @@ export async function salvaAppuntamento(_: Esito, f: FormData): Promise<Esito> {
     if (id) q = q.neq("id", id);
     const { data: conflitti } = await q;
     if (conflitti?.length && f.get("forza") !== "1") {
-      return { errore: `L'operatore ha già un appuntamento in quell'orario (${conflitti[0].titolo}). Salva di nuovo per confermare comunque.`, ok: "conflitto" };
+      return {
+        errore: `L'operatore ha già un appuntamento in quell'orario (${conflitti[0].titolo}). Salva di nuovo per confermare comunque.`,
+        ok: "conflitto",
+      };
     }
   }
 
-  const officeId = p.ruolo === "admin_rete" ? (t(f, "office_id") ?? p.office_id) : p.office_id;
+  const officeId = sedeScelta(p, t(f, "office_id"));
   if (id) {
     const r = await aggiornaConVersione({
       db: supabase,

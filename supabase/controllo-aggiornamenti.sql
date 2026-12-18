@@ -31,7 +31,10 @@ with c(n, nome, fatto) as (values
                                                           and pg_get_functiondef('public.cerca_clienti(text[], boolean)'::regprocedure) like '%ids_per_parola%'),
   (23, 'aggiornamento-23-pagamenti-storici.sql',        exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'payments'
                                                           and column_name = 'numero_ricevuta' and is_nullable = 'YES')
-                                                          and to_regprocedure('public.elimina_pagamento_storico(uuid)') is not null)
+                                                          and to_regprocedure('public.elimina_pagamento_storico(uuid)') is not null),
+  (24, 'aggiornamento-24-utenti-multisede.sql',         to_regclass('public.profili_sedi') is not null and to_regprocedure('public.sposta_cliente_sede(uuid, uuid)') is not null
+                                                          and pg_get_functiondef('public.can_access_office(uuid)'::regprocedure) like '%uffici_accessibili%'
+                                                          and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'whatsapp_messages' and column_name = 'canale_office_id'))
 )
 select n as numero, nome as file, case when fatto then 'fatto' else '>>> DA FARE <<<' end as stato
 from c order by n;

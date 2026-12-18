@@ -105,7 +105,7 @@ export async function recuperaCallbell(officeId: string, opz: { forza?: boolean 
     const { data: ultimo } = await db
       .from("whatsapp_messages")
       .select("created_at")
-      .eq("office_id", officeId)
+      .or(`office_id.eq.${officeId},canale_office_id.eq.${officeId}`) // anche le chat trasferite ad altre sedi
       .eq("telefono", telefono)
       .eq("direzione", "in")
       .order("created_at", { ascending: false })

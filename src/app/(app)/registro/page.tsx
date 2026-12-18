@@ -24,7 +24,10 @@ export default async function RegistroPage({ searchParams }: PageProps<"/registr
   const admin = createAdminClient();
 
   // utenti visibili (RLS): la sede centrale tutti, il titolare quelli della sua sede
-  const { data: utenti } = await supabase.from("profiles").select("id, nome_completo, email, office_id, offices(nome)").order("nome_completo");
+  const { data: utenti } = await supabase
+    .from("profiles")
+    .select("id, nome_completo, email, office_id, offices!profiles_office_id_fkey(nome)")
+    .order("nome_completo");
   const perId = new Map((utenti ?? []).map((u) => [u.id, u]));
   const emails = (utenti ?? []).map((u) => (u.email ?? "").toLowerCase()).filter(Boolean);
   const link = (q: Record<string, string | number | undefined>) => {

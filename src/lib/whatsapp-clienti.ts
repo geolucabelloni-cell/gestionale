@@ -136,3 +136,31 @@ export async function collegaChatSenzaClienteOgni(officeId: string) {
     await analizzaDocumento(db, id, { sposta: true, rinomina: true, smista: true }).catch((e) => console.error("[whatsapp] smistamento", e));
   return r;
 }
+
+export type ClienteAltraSede = { id: string; nome: string; cognome: string; office_id: string; sede: string };
+
+/** La chat non è di un cliente di questa sede: è di un cliente registrato in un'altra sede? (stessi indizi) */
+export async function trovaInAltreSedi(db: Db, officeId: string, telefono: string, nomeProfilo: string | null): Promise<ClienteAltraSede | null> {
+  const altri = () => db.from("clients").select("id, nome, cognome, office_id, offices(nome)").neq("office_id", officeId).is("eliminato_at", null);
+  const risultato = (c: { id: string; nome: string; cognome: string; office_id: string; offices: { nome: string } | null }) => ({
+    id: c.id,
+    nome: c.nome,
+    cognome: c.cognome,
+    office_id: c.office_id,
+    sede: c.offices?.nome ?? "",
+  });
+  const { data: perTelefono } = await altri().eq("telefono", telefono).limit(2);
+  if (perTelefono?.length === 1) return risultato(perTelefono[0]);
+  if (telefono.length >= 8) {
+    const { data: perNote } = await altri().ilike("note_generali", `%${telefono}%`).limit(2);
+    if (perNote?.length === 1) return risultato(perNote[0]);
+  }
+  for (const tag of tagDalNome(nomeProfilo)) {
+    const { data: conTag } = await altri().contains("tags", [tag]).limit(10);
+    if (!conTag?.length) continue;
+    if (conTag.length === 1) return risultato(conTag[0]);
+    const conCognome = conTag.filter((c) => cognomeNelNome(c.cognome, nomeProfilo));
+    if (conCognome.length === 1) return risultato(conCognome[0]);
+  }
+  return null;
+}

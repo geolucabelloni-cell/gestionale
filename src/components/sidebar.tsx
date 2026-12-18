@@ -1,14 +1,36 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { LayoutDashboard, Users, MessageCircle, CalendarClock, CalendarDays, Upload, FileStack, Settings, Network, LogOut, Menu, X, Trash2, Columns3, Mail, ScrollText } from "lucide-react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { cambiaSedeAttiva } from "@/app/(app)/sede-attiva-actions";
+import {
+  LayoutDashboard,
+  Users,
+  MessageCircle,
+  CalendarClock,
+  CalendarDays,
+  Upload,
+  FileStack,
+  Settings,
+  Network,
+  LogOut,
+  Menu,
+  X,
+  Trash2,
+  Columns3,
+  Mail,
+  ScrollText,
+} from "lucide-react";
 
 type Props = {
   nomeStudio: string;
   utente: string;
   ruolo: string;
   sede: string;
+  /** sedi del collaboratore (più di una: compare il selettore «Sto lavorando per») */
+  sedi?: { id: string; nome: string }[];
+  sedeAttiva?: string | null;
   ruoloCodice: "admin_rete" | "titolare" | "operatore";
   whatsappDaGestire: number;
   attivitaScadute: number;
@@ -20,6 +42,34 @@ type Props = {
 export function Sidebar(p: Props) {
   const path = usePathname();
   const [aperto, setAperto] = useState(false);
+  const [cambio, avvia] = useTransition();
+  const router = useRouter();
+  const selettore =
+    p.sedi && p.sedi.length > 1 ? (
+      <label className="block px-5 pb-3 text-xs text-slate-500">
+        Sto lavorando per
+        <select
+          className="input mt-1 py-1.5 text-sm"
+          aria-label="Sede attiva"
+          value={p.sedeAttiva ?? ""}
+          disabled={cambio}
+          onChange={(e) => {
+            const id = e.target.value;
+            avvia(async () => {
+              const r = await cambiaSedeAttiva(id);
+              if (r.errore) alert(r.errore);
+              router.refresh();
+            });
+          }}
+        >
+          {p.sedi.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.nome}
+            </option>
+          ))}
+        </select>
+      </label>
+    ) : null;
   const voci = [
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
     { href: "/agenda", label: "Agenda", icon: CalendarDays },
@@ -61,9 +111,10 @@ export function Sidebar(p: Props) {
           <img src="/logo-iostraniero.png" alt="" className="h-11 w-11 rounded-md" />
           <div>
             <div className="text-lg font-bold tracking-wide text-brand-600">{p.nomeStudio}</div>
-            <div className="text-xs text-slate-500">{p.sede}</div>
+            <div className="text-xs text-slate-500">{p.sedi && p.sedi.length > 1 ? `${p.sedi.length} sedi` : p.sede}</div>
           </div>
         </div>
+        {selettore}
         <nav className="flex-1 space-y-1 px-3 py-2">
           {voci.map((v) => (
             <Link

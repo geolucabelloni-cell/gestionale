@@ -9,7 +9,7 @@ import { richiediRuolo, ETICHETTE_RUOLO } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { aiDisponibile } from "@/lib/ai/claude";
-import { FormSede, FormUtente, AzioniUtente } from "./forms";
+import { FormSede, FormUtente, AzioniUtente, SediUtente } from "./forms";
 import { Avanzate } from "./avanzate";
 import { importazioneAttiva } from "@/lib/impostazioni";
 import { BackupNotturno } from "./backup-notturno";
@@ -26,10 +26,34 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
   const supabase = await createClient();
   const { data: sede } = await supabase.from("offices").select("*").eq("id", officeId).maybeSingle();
   if (!sede) notFound();
-  const { data: utenti } = await supabase.from("profiles").select("id, nome_completo, email, ruolo, attivo").eq("office_id", officeId).order("nome_completo");
+  // utenti della sede: quelli che ci lavorano di base e i collaboratori assegnati anche a questa sede
+  const { data: assegnati } = await supabase.from("profili_sedi").select("profile_id").eq("office_id", officeId);
+  const idAssegnati = (assegnati ?? []).map((a) => a.profile_id);
+  const { data: utenti } = await supabase
+    .from("profiles")
+    .select("id, nome_completo, email, ruolo, attivo, office_id")
+    .or(`office_id.eq.${officeId}${idAssegnati.length ? `,id.in.(${idAssegnati.join(",")})` : ""}`)
+    .order("nome_completo");
+  const { data: sediUtenti } = (utenti ?? []).length
+    ? await supabase
+        .from("profili_sedi")
+        .select("profile_id, office_id")
+        .in(
+          "profile_id",
+          (utenti ?? []).map((u) => u.id),
+        )
+    : { data: [] };
+  const { data: tutteLeSedi } = p.ruolo === "admin_rete" ? await supabase.from("offices").select("id, nome").order("nome") : { data: null };
+  const nomeSede = new Map((tutteLeSedi ?? []).map((s) => [s.id, s.nome]));
+  const sediDi = (u: { id: string; office_id: string | null }) => {
+    const ss = (sediUtenti ?? []).filter((x) => x.profile_id === u.id).map((x) => x.office_id);
+    return ss.length ? ss : u.office_id ? [u.office_id] : [];
+  };
   // doppio controllo degli utenti (dati di accesso: solo con la chiave di servizio)
   const adminAuth = createAdminClient().auth.admin;
-  const fattori = await Promise.all((utenti ?? []).map(async (u) => ({ id: u.id, f: (await adminAuth.mfa.listFactors({ userId: u.id })).data?.factors ?? [] })));
+  const fattori = await Promise.all(
+    (utenti ?? []).map(async (u) => ({ id: u.id, f: (await adminAuth.mfa.listFactors({ userId: u.id })).data?.factors ?? [] })),
+  );
   const conDoppioControllo = new Set(fattori.filter((x) => x.f.some((f) => f.status === "verified")).map((x) => x.id));
   // ultimo accesso: per la pulizia periodica degli account (chi non entra da 60 giorni va controllato)
   const ultimoAccesso = new Map(
@@ -118,10 +142,17 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
                 <div className={`font-medium ${u.attivo ? "" : "text-slate-400 line-through"}`}>{u.nome_completo || u.email}</div>
                 <div className="text-xs text-slate-500">
                   {u.email} · {ETICHETTE_RUOLO[u.ruolo]} ·{" "}
-                  {conDoppioControllo.has(u.id) ? <span className="text-green-700">doppio controllo attivo</span> : <span className="text-amber-700">senza doppio controllo</span>}
+                  {conDoppioControllo.has(u.id) ? (
+                    <span className="text-green-700">doppio controllo attivo</span>
+                  ) : (
+                    <span className="text-amber-700">senza doppio controllo</span>
+                  )}
                 </div>
                 <div className="text-xs text-slate-500">
-                  Ultimo accesso: {ultimoAccesso.get(u.id) ? new Date(ultimoAccesso.get(u.id)!).toLocaleString("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" }) : "mai"}
+                  Ultimo accesso:{" "}
+                  {ultimoAccesso.get(u.id)
+                    ? new Date(ultimoAccesso.get(u.id)!).toLocaleString("it-IT", { timeZone: "Europe/Rome", dateStyle: "short", timeStyle: "short" })
+                    : "mai"}
                   {u.attivo && daControllare(u.id) && (
                     <span className="ml-1 badge bg-amber-50 text-amber-800" title="Se non lavora più con voi, disattivalo">
                       da controllare: nessun accesso da 60 giorni
@@ -133,16 +164,32 @@ export default async function ImpostazioniPage({ searchParams }: PageProps<"/imp
                   </Link>
                 </div>
               </div>
-              {u.id !== p.id && (p.ruolo === "admin_rete" || u.ruolo === "operatore") && <AzioniUtente userId={u.id} attivo={u.attivo} doppioControllo={conDoppioControllo.has(u.id)} />}
+              {u.id !== p.id && (p.ruolo === "admin_rete" || u.ruolo === "operatore") && (
+                <AzioniUtente userId={u.id} attivo={u.attivo} doppioControllo={conDoppioControllo.has(u.id)} />
+              )}
+              {sediDi(u).length > 1 && (
+                <div className="w-full text-xs text-slate-500">
+                  Lavora in {sediDi(u).length} sedi
+                  {tutteLeSedi
+                    ? `: ${sediDi(u)
+                        .map((id) => nomeSede.get(id) ?? "?")
+                        .join(", ")}`
+                    : ""}
+                  {u.office_id !== officeId && " · sede di base: un'altra"}
+                </div>
+              )}
+              {p.ruolo === "admin_rete" && u.ruolo !== "admin_rete" && tutteLeSedi && <SediUtente userId={u.id} tutte={tutteLeSedi} scelte={sediDi(u)} />}
             </div>
           ))}
         </div>
         <FormUtente officeId={officeId} ruoli={p.ruolo === "admin_rete" ? ["operatore", "titolare", "admin_rete"] : ["operatore"]} />
       </section>
-      {p.ruolo === "admin_rete" && <Avanzate
+      {p.ruolo === "admin_rete" && (
+        <Avanzate
           importazione={await importazioneAttiva(supabase)}
           mfaObbligatoria={(await supabase.from("impostazioni_rete").select("valore").eq("chiave", "mfa_obbligatoria").maybeSingle()).data?.valore === true}
-        />}
+        />
+      )}
     </div>
   );
 }

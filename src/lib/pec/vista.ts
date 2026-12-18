@@ -17,7 +17,7 @@ const ERRORI = ["non-accettazione", "errore-consegna", "preavviso-errore-consegn
 export type StatoConsegna = { etichetta: string; colore: string; ricevute: { id: string; tipo: string; data: string }[] };
 
 export const SELECT_PEC =
-  "id, direzione, tipo, message_id, mittente, destinatari, oggetto, testo, data, allegati, client_id, case_id, smistamento, ai_riassunto, ai_motivo, sollecito_id, storage_path";
+  "id, office_id, direzione, tipo, message_id, mittente, destinatari, oggetto, testo, data, allegati, client_id, case_id, smistamento, ai_riassunto, ai_motivo, sollecito_id, storage_path";
 
 /** Stato di consegna dei messaggi inviati, dalle ricevute arrivate (accettazione, consegna, errori). */
 export async function statiConsegna(db: Db, messageIds: string[]): Promise<Map<string, StatoConsegna>> {

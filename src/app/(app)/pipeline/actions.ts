@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { richiediProfilo } from "@/lib/auth";
+import { richiediProfilo, sedeScelta } from "@/lib/auth";
 import { normalizzaTelefono } from "@/lib/telefono";
 import { aggiornaConVersione } from "@/lib/concorrenza";
 import { FASI, type Fase } from "@/lib/pipeline";
@@ -53,8 +53,10 @@ export async function salvaScheda(_: Esito, f: FormData): Promise<Esito> {
     if (r.errore) return { errore: r.errore, conflitto: r.conflitto };
   } else {
     const fase = (t(f, "fase") ?? "nuovo") as Fase;
-    const officeId = p.ruolo === "admin_rete" ? (t(f, "office_id") ?? p.office_id) : p.office_id;
-    const { error } = await supabase.from("opportunita").insert({ ...dati, fase: FASI_VALIDE.has(fase) ? fase : "nuovo", office_id: officeId!, assegnato_a: dati.assegnato_a ?? p.id });
+    const officeId = sedeScelta(p, t(f, "office_id"));
+    const { error } = await supabase
+      .from("opportunita")
+      .insert({ ...dati, fase: FASI_VALIDE.has(fase) ? fase : "nuovo", office_id: officeId!, assegnato_a: dati.assegnato_a ?? p.id });
     if (error) return { errore: "Salvataggio non riuscito: " + error.message };
   }
   revalidatePath("/pipeline");

@@ -5,10 +5,14 @@ import { createClient } from "@/lib/supabase/server";
 import { formattaTelefono } from "@/lib/telefono";
 import { oreTrascorse } from "@/lib/format";
 import { ChatWhatsapp } from "@/components/chat-whatsapp";
-import { canaleConfigurato, caricaSede } from "@/lib/whatsapp-service";
+import { canaleConfigurato, sedeConCanale } from "@/lib/whatsapp-service";
 import { Risposta } from "./risposta";
 import { AssociaCliente } from "./associa-cliente";
 import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
+import { AvvisoAltraSede } from "./altra-sede";
+import { trovaInAltreSedi } from "@/lib/whatsapp-clienti";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { richiediProfilo } from "@/lib/auth";
 
 /** Il cliente della chat: quello a cui sono collegati i messaggi (anche con un altro numero), altrimenti per telefono. */
 async function clienteDellaChat(supabase: Awaited<ReturnType<typeof createClient>>, officeId: string, telefono: string) {
@@ -71,13 +75,18 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
   ]);
 
   if (!sede) notFound(); // la sede non è accessibile a questo utente
-  const sedeCanale = await caricaSede(officeId);
+  const sedeCanale = await sedeConCanale(officeId, telefono);
   const messaggi = [...(recenti ?? [])].reverse(); // dal più vecchio al più recente
   const ultimaDaGestire = [...(messaggi ?? [])].reverse().find((m) => m.da_gestire);
   const nomeProfilo = [...(messaggi ?? [])].reverse().find((m) => m.nome_profilo)?.nome_profilo;
   const allegatiInSospeso = (messaggi ?? []).filter((m) => m.media_path).length;
   const ultimoIn = [...(messaggi ?? [])].reverse().find((m) => m.direzione === "in");
   const finestraAperta = !!ultimoIn && oreTrascorse(ultimoIn.created_at) < 24;
+  // non è un cliente di questa sede: è registrato in un'altra? (niente doppioni)
+  const altraSede = cliente ? null : await trovaInAltreSedi(createAdminClient(), officeId, telefono, nomeProfilo ?? null);
+  const profilo = await richiediProfilo();
+  const vedeEntrambe =
+    !!altraSede && (profilo.ruolo === "admin_rete" || (profilo.sedi.some((s) => s.id === altraSede.office_id) && profilo.sedi.some((s) => s.id === officeId)));
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -85,6 +94,10 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
       <Link href="/whatsapp" className="mb-4 inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-700">
         <ArrowLeft size={16} /> Tutte le conversazioni
       </Link>
+
+      {altraSede && (
+        <AvvisoAltraSede officeId={officeId} sedeQui={sede.nome} telefono={telefono} sedeCliente={altraSede.sede} cliente={vedeEntrambe ? altraSede : null} />
+      )}
 
       <div className="card mb-4 flex flex-wrap items-center gap-3 p-4">
         <div className="flex-1">

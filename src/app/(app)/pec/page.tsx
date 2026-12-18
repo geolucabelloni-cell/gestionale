@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { clienteAltraSedePec } from "@/lib/pec/elabora";
 import { richiediProfilo } from "@/lib/auth";
 import { data as fmtData } from "@/lib/format";
 import { oggiRoma } from "@/lib/tempo";
@@ -79,6 +81,21 @@ export default async function PecPage({ searchParams }: PageProps<"/pec">) {
       : Promise.resolve(undefined),
   ]);
   const mappaClienti = new Map((clienti ?? []).map((c) => [c.id, c]));
+  // PEC da smistare di clienti registrati in un'altra sede (le prime 30): avviso, e il cliente proposto se l'utente vede entrambe le sedi
+  const altreSedi = new Map<string, { sede: string; cliente: { id: string; nome: string; cognome: string } | null }>();
+  if (vista === "da_smistare") {
+    const admin = createAdminClient();
+    const visibili = new Set(profilo.ruolo === "admin_rete" ? [] : profilo.sedi.map((s) => s.id));
+    await Promise.all(
+      messaggi
+        .filter((m) => !m.client_id)
+        .slice(0, 30)
+        .map(async (m) => {
+          const c = await clienteAltraSedePec(admin, m.office_id, m.oggetto ?? "", m.testo ?? "").catch(() => null);
+          if (c) altreSedi.set(m.id, { sede: c.sede, cliente: profilo.ruolo === "admin_rete" || visibili.has(c.office_id) ? c : null });
+        }),
+    );
+  }
   const mappaPratiche = new Map((pratiche ?? []).map((p) => [p.id, p.tipo]));
   const conta: Partial<Record<Vista, number>> = { da_smistare: daSmistare ?? 0, solleciti: sollecitiDovuti ?? 0 };
 
@@ -136,7 +153,7 @@ export default async function PecPage({ searchParams }: PageProps<"/pec">) {
             automatico.
           </p>
           <RiprovaAbbinamento ciSonoPec={messaggi.length > 0} />
-          <ElencoPec messaggi={messaggi} clienti={mappaClienti} pratiche={mappaPratiche} vuoto="Nessuna PEC da smistare. 🎉" smista />
+          <ElencoPec messaggi={messaggi} clienti={mappaClienti} pratiche={mappaPratiche} vuoto="Nessuna PEC da smistare. 🎉" smista altreSedi={altreSedi} />
         </>
       )}
       {vista === "arrivate" && <ElencoPec messaggi={messaggi} clienti={mappaClienti} pratiche={mappaPratiche} vuoto="Nessuna PEC arrivata." />}

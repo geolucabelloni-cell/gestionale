@@ -39,19 +39,21 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   ]);
   // PEC: controllo delle caselle dopo la risposta (al massimo ogni 10 minuti per sede, chiunque apra il gestionale).
   // Ognuno fa controllare la casella della propria sede; la sede centrale quelle di tutte le sedi.
+  // sedi dell'utente (collaboratori su più sedi: tutte)
+  const sediUtente = profilo.sedi.length ? profilo.sedi.map((s) => s.id) : ["00000000-0000-0000-0000-000000000000"];
   after(async () => {
     const admin = createAdminClient();
     let q = admin.from("offices").select("id, pec_indirizzo").not("pec_indirizzo", "is", null);
-    if (profilo.ruolo !== "admin_rete") q = q.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
+    if (profilo.ruolo !== "admin_rete") q = q.in("id", sediUtente);
     for (const sede of (await q).data ?? [])
       await controllaPec(admin, sede.id, { inviaAutomatici: inviaAutomatici(admin, sede.id, sede.pec_indirizzo) }).catch((e) => console.error("[pec]", e));
     // chat WhatsApp ancora senza cliente: riconosciute dal tag nel nome del contatto o dagli altri telefoni (ogni 10 minuti)
     let qw = admin.from("offices").select("id");
-    if (profilo.ruolo !== "admin_rete") qw = qw.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
+    if (profilo.ruolo !== "admin_rete") qw = qw.in("id", sediUtente);
     for (const sede of (await qw).data ?? []) await collegaChatSenzaClienteOgni(sede.id).catch((e) => console.error("[whatsapp] collega chat", e));
     // WhatsApp via Callbell: recupero dei messaggi che il webhook non ha consegnato (al massimo ogni 5 minuti)
     let qc = admin.from("offices").select("id").eq("wa_provider", "callbell");
-    if (profilo.ruolo !== "admin_rete") qc = qc.eq("id", profilo.office_id ?? "00000000-0000-0000-0000-000000000000");
+    if (profilo.ruolo !== "admin_rete") qc = qc.in("id", sediUtente);
     for (const sede of (await qc).data ?? []) await recuperaCallbell(sede.id).catch((e) => console.error("[callbell] recupero", e));
   });
   const nomeStudio = process.env.NEXT_PUBLIC_NOME_STUDIO || "IOSTRANIERO";
@@ -63,6 +65,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         utente={profilo.nome_completo || profilo.email || ""}
         ruolo={ETICHETTE_RUOLO[profilo.ruolo]}
         sede={profilo.ruolo === "admin_rete" ? "Tutte le sedi" : (profilo.sede_nome ?? "")}
+        sedi={profilo.sedi}
+        sedeAttiva={profilo.office_id}
         ruoloCodice={profilo.ruolo}
         whatsappDaGestire={count ?? 0}
         attivitaScadute={scadute ?? 0}

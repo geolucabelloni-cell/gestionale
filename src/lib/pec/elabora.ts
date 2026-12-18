@@ -200,7 +200,9 @@ async function archiviaRicevuta(admin: Db, ric: Riga) {
 const PAROLE_COMUNI =
   /^(re|fw|fwd|r|i|sollecito|esito|audizione|richiesta|istanza|convocazione|permesso|soggiorno|protezione|speciale|internazionale|ricongiungimento|familiare|cittadinanza|pratica|vestanet|prot|protocollo|oggetto|commissione|territoriale|questura|prefettura|ufficio|immigrazione|rinnovo|rilascio|appuntamento|integrazione|documentazione|documenti|documento|comunicazione|cui|codice|accesso|atti|amministrativi|amministrativo|sinistro|ricorso|tribunale|notifica|avviso|posta|certificata|via|viale|piazza|corso|val|del|della|dei|delle|per|con|sig|signor|signora)$/i;
 
-async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "oggetto" | "testo">): Promise<CandidatoPec[]> {
+async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "oggetto" | "testo">, altreSedi = false): Promise<CandidatoPec[]> {
+  // altreSedi: si cerca tra i clienti delle ALTRE sedi (PEC arrivata alla sede sbagliata)
+  const op = altreSedi ? "neq" : "eq";
   const testo = `${m.oggetto}\n${m.testo.slice(0, 3000)}`;
   const ind = indizi(testo);
   const trovati = new Map<string, { id: string; nome: string; cognome: string; codice_fiscale: string | null; data_nascita: string | null; tags: string[] }>();
@@ -211,15 +213,15 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
   };
   const campi = "id, nome, cognome, codice_fiscale, data_nascita, tags";
   for (const t of ind.tag)
-    aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).contains("tags", [t]).limit(3)).data);
+    aggiungi((await admin.from("clients").select(campi).filter("office_id", op, officeId).is("eliminato_at", null).contains("tags", [t]).limit(3)).data);
   for (const cf of ind.codiciFiscali)
-    aggiungi((await admin.from("clients").select(campi).eq("office_id", officeId).is("eliminato_at", null).eq("codice_fiscale", cf).limit(3)).data);
+    aggiungi((await admin.from("clients").select(campi).filter("office_id", op, officeId).is("eliminato_at", null).eq("codice_fiscale", cf).limit(3)).data);
   for (const cui of [...ind.cui, ...ind.vestanet])
     aggiungi(
       (
         await admin
           .rpc("cerca_clienti", { termini: [cui], nel_diario: true })
-          .eq("office_id", officeId)
+          .filter("office_id", op, officeId)
           .is("eliminato_at", null)
           .select(campi)
           .limit(3)
@@ -234,8 +236,14 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
   for (let i = 0; i + 1 < parole.length && trovati.size < 8; i++) {
     const coppia = [parole[i], parole[i + 1]];
     const r = interi(coppia)(
-      (await admin.rpc("cerca_clienti", { termini: coppia, nel_diario: false }).eq("office_id", officeId).is("eliminato_at", null).select(campi).limit(10))
-        .data,
+      (
+        await admin
+          .rpc("cerca_clienti", { termini: coppia, nel_diario: false })
+          .filter("office_id", op, officeId)
+          .is("eliminato_at", null)
+          .select(campi)
+          .limit(10)
+      ).data,
     );
     daNome += r.length;
     aggiungi(r.slice(0, 3));
@@ -248,7 +256,7 @@ async function candidati(admin: Db, officeId: string, m: Pick<MessaggioPec, "ogg
         (
           await admin
             .rpc("cerca_clienti", { termini: [w], nel_diario: false })
-            .eq("office_id", officeId)
+            .filter("office_id", op, officeId)
             .is("eliminato_at", null)
             .select(campi)
             .limit(10)
@@ -288,6 +296,14 @@ export async function clienteDelModello(admin: Db, officeId: string, oggetto: st
   if (!trovati.length) return null;
   const { data } = await admin.from("clients").select("nome, cognome, codice_fiscale, tags").eq("id", trovati[0].client_id).maybeSingle();
   return data;
+}
+
+/** PEC non abbinata nella sua sede: il cliente è registrato in un'altra sede? (stessi indizi dello smistamento) */
+export async function clienteAltraSedePec(admin: Db, officeId: string, oggetto: string, testo: string) {
+  const [primo] = await candidati(admin, officeId, { oggetto, testo }, true);
+  if (!primo) return null;
+  const { data } = await admin.from("clients").select("id, nome, cognome, office_id, offices(nome)").eq("id", primo.client_id).maybeSingle();
+  return data ? { id: data.id, nome: data.nome, cognome: data.cognome, office_id: data.office_id, sede: data.offices?.nome ?? "" } : null;
 }
 
 async function smista(admin: Db, rec: Riga, m: MessaggioPec): Promise<"smistata" | "da_smistare"> {

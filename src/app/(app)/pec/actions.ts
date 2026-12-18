@@ -203,8 +203,22 @@ export async function assegnaPec(pecId: string, clientId: string, caseId: string
     supabase.from("clients").select("id, office_id").eq("id", clientId).maybeSingle(),
   ]);
   if (!rec || !cli) return { errore: "PEC o cliente non trovati" };
-  if (rec.office_id !== cli.office_id) return { errore: "Il cliente è di un'altra sede" };
   try {
+    // cliente di un'altra sede (l'utente le vede entrambe, verificato sopra): la PEC passa nella sede del cliente
+    if (rec.office_id !== cli.office_id) {
+      const admin = createAdminClient();
+      await admin.from("pec_messaggi").update({ office_id: cli.office_id }).eq("id", pecId);
+      await admin
+        .from("audit_log")
+        .insert({
+          azione: "pec_trasferita_sede",
+          entita: "pec_messaggi",
+          entita_id: pecId,
+          office_id: cli.office_id,
+          user_id: p.id,
+          dettagli: { da: rec.office_id },
+        });
+    }
     await assegna(createAdminClient(), pecId, clientId, caseId, { utente: p.id });
   } catch (e) {
     return { errore: e instanceof Error ? e.message : "Assegnazione non riuscita" };

@@ -259,7 +259,7 @@ test("Callbell: messaggi che il webhook non ha consegnato vengono recuperati, se
   await expect
     .poll(async () => (await db.from("whatsapp_messages").select("da_gestire").eq("wa_message_id", "cb-perso-1").single()).data!.da_gestire)
     .toBe(true);
-  expect((await db.from("whatsapp_messages").select("id").eq("wa_message_id", "cb-perso-2").maybeSingle()).data).toBeTruthy();
+  await attendi(async () => (await db.from("whatsapp_messages").select("id").eq("wa_message_id", "cb-perso-2").maybeSingle()).data, "secondo messaggio recuperato");
   // nessuna risposta automatica a messaggi vecchi, nessun doppione al giro successivo
   await page.reload();
   await page.waitForTimeout(2000);

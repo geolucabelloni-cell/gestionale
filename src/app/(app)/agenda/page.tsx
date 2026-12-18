@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { richiediProfilo } from "@/lib/auth";
+import { richiediProfilo, sediDaProporre } from "@/lib/auth";
 import { aggiungiGiorni, lunediDi, oggiRoma, romaToISO } from "@/lib/tempo";
 import { inVista, operatoriVisibili, SELECT_APPUNTAMENTO } from "@/lib/agenda";
 import { AgendaSettimana } from "@/components/agenda/settimana";
@@ -26,7 +26,13 @@ export default async function AgendaPage({ searchParams }: PageProps<"/agenda">)
   const [{ data }, operatori, sedi] = await Promise.all([
     q,
     operatoriVisibili(supabase),
-    profilo.ruolo === "admin_rete" ? supabase.from("offices").select("id, nome").order("nome").then((r) => r.data ?? []) : Promise.resolve(undefined),
+    profilo.ruolo === "admin_rete"
+      ? supabase
+          .from("offices")
+          .select("id, nome")
+          .order("nome")
+          .then((r) => r.data ?? [])
+      : Promise.resolve(sediDaProporre(profilo)),
   ]);
 
   return (

@@ -40,7 +40,12 @@ export async function salvaSede(_: Esito, f: FormData): Promise<Esito> {
 
   const admin = createAdminClient();
   const { data: segreti } = await admin.from("office_secrets").select("*").eq("office_id", id).maybeSingle();
-  const nuovi = { office_id: id, wa_access_token: segreti?.wa_access_token ?? null, callbell_api_token: segreti?.callbell_api_token ?? null, callbell_webhook_token: segreti?.callbell_webhook_token ?? null };
+  const nuovi = {
+    office_id: id,
+    wa_access_token: segreti?.wa_access_token ?? null,
+    callbell_api_token: segreti?.callbell_api_token ?? null,
+    callbell_webhook_token: segreti?.callbell_webhook_token ?? null,
+  };
   const token = t(f, "wa_access_token");
   if (token) nuovi.wa_access_token = token;
   if (f.get("rimuovi_token") === "on") nuovi.wa_access_token = null;
@@ -95,7 +100,8 @@ export async function reimpostaPassword(userId: string, password: string) {
   if (errPw) return { errore: errPw };
   const admin = createAdminClient();
   const { data: u } = await admin.from("profiles").select("office_id, ruolo").eq("id", userId).single();
-  if (!u || (userId !== p.id && (!puoGestireSede(p, u.office_id ?? "") || (p.ruolo !== "admin_rete" && u.ruolo !== "operatore")))) return { errore: "Non autorizzato" };
+  if (!u || (userId !== p.id && (!puoGestireSede(p, u.office_id ?? "") || (p.ruolo !== "admin_rete" && u.ruolo !== "operatore"))))
+    return { errore: "Non autorizzato" };
   const { error } = await admin.auth.admin.updateUserById(userId, { password });
   return error ? { errore: error.message } : { ok: "Password aggiornata" };
 }
@@ -105,7 +111,8 @@ export async function azzeraDoppioControllo(userId: string) {
   const p = await richiediProfilo();
   const admin = createAdminClient();
   const { data: u } = await admin.from("profiles").select("office_id, ruolo").eq("id", userId).single();
-  if (!u || userId === p.id || !puoGestireSede(p, u.office_id ?? "") || (p.ruolo !== "admin_rete" && u.ruolo !== "operatore")) return { errore: "Non autorizzato" };
+  if (!u || userId === p.id || !puoGestireSede(p, u.office_id ?? "") || (p.ruolo !== "admin_rete" && u.ruolo !== "operatore"))
+    return { errore: "Non autorizzato" };
   const { data, error } = await admin.auth.admin.mfa.listFactors({ userId });
   if (error) return { errore: error.message };
   for (const f of data.factors) await admin.auth.admin.mfa.deleteFactor({ userId, id: f.id });
@@ -122,9 +129,13 @@ export async function impostaMfaObbligatoria(attiva: boolean) {
   const [{ data: sessione }, { data: fattori }] = await Promise.all([supabase.auth.getClaims(), supabase.auth.mfa.listFactors()]);
   if (attiva && (sessione?.claims?.aal !== "aal2" || !(fattori?.totp ?? []).some((f) => f.status === "verified")))
     return { errore: "Prima attiva il doppio controllo sul tuo utente (Il mio profilo → Doppio controllo)" };
-  const { error } = await supabase.from("impostazioni_rete").upsert({ chiave: "mfa_obbligatoria", valore: attiva, aggiornato_at: new Date().toISOString(), aggiornato_da: p.id });
+  const { error } = await supabase
+    .from("impostazioni_rete")
+    .upsert({ chiave: "mfa_obbligatoria", valore: attiva, aggiornato_at: new Date().toISOString(), aggiornato_da: p.id });
   if (error) return { errore: error.message };
-  await supabase.from("audit_log").insert({ azione: attiva ? "mfa_obbligatoria_accesa" : "mfa_obbligatoria_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
+  await supabase
+    .from("audit_log")
+    .insert({ azione: attiva ? "mfa_obbligatoria_accesa" : "mfa_obbligatoria_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
   return { ok: attiva ? "Doppio controllo obbligatorio: chi non l'ha attivato lo attiverà al prossimo clic" : "Doppio controllo facoltativo" };
 }
 
@@ -162,9 +173,13 @@ export async function impostaImportazione(attiva: boolean) {
   const p = await richiediProfilo();
   if (p.ruolo !== "admin_rete") return { errore: "Non autorizzato" };
   const supabase = await createClient();
-  const { error } = await supabase.from("impostazioni_rete").upsert({ chiave: "importazione_attiva", valore: attiva, aggiornato_at: new Date().toISOString(), aggiornato_da: p.id });
+  const { error } = await supabase
+    .from("impostazioni_rete")
+    .upsert({ chiave: "importazione_attiva", valore: attiva, aggiornato_at: new Date().toISOString(), aggiornato_da: p.id });
   if (error) return { errore: error.message };
-  await supabase.from("audit_log").insert({ azione: attiva ? "importazione_accesa" : "importazione_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
+  await supabase
+    .from("audit_log")
+    .insert({ azione: attiva ? "importazione_accesa" : "importazione_spenta", entita: "impostazioni_rete", office_id: p.office_id, user_id: p.id });
   revalidatePath("/", "layout");
   return { ok: attiva ? "Importazione attivata: la trovi nel menu a sinistra" : "Importazione disattivata" };
 }
@@ -173,4 +188,31 @@ export async function impostaImportazione(attiva: boolean) {
 export async function eseguiBackupOra(soloDocumenti = false) {
   await richiediRuolo("admin_rete");
   return eseguiBackup(createAdminClient(), 240, soloDocumenti);
+}
+
+/** Sede centrale: sedi in cui lavora un utente (titolare o operatore). La sede attiva resta tra quelle scelte. */
+export async function impostaSediUtente(userId: string, sedi: string[]): Promise<Esito> {
+  const p = await richiediRuolo("admin_rete");
+  const scelte = [...new Set(sedi.filter(Boolean))];
+  if (!scelte.length) return { errore: "Scegli almeno una sede" };
+  const admin = createAdminClient();
+  const [{ data: u }, { data: esistenti }] = await Promise.all([
+    admin.from("profiles").select("office_id, ruolo").eq("id", userId).single(),
+    admin.from("offices").select("id").in("id", scelte),
+  ]);
+  if (!u) return { errore: "Utente non trovato" };
+  if (u.ruolo === "admin_rete") return { errore: "La sede centrale vede già tutte le sedi" };
+  if ((esistenti ?? []).length !== scelte.length) return { errore: "Sede non valida" };
+  // una sola sede: nessuna riga in più (l'utente lavora nella sua sede, come prima)
+  await admin.from("profili_sedi").delete().eq("profile_id", userId);
+  if (scelte.length > 1) {
+    const { error } = await admin.from("profili_sedi").insert(scelte.map((office_id) => ({ profile_id: userId, office_id })));
+    if (error) return { errore: "Salvataggio non riuscito (è stato eseguito l'aggiornamento 24 del database?)" };
+  }
+  if (!u.office_id || !scelte.includes(u.office_id)) await admin.from("profiles").update({ office_id: scelte[0] }).eq("id", userId);
+  await admin
+    .from("audit_log")
+    .insert({ azione: "sedi_utente_modificate", entita: "profiles", entita_id: userId, office_id: scelte[0], user_id: p.id, dettagli: { sedi: scelte } });
+  revalidatePath("/impostazioni");
+  return { ok: scelte.length > 1 ? `Lavora in ${scelte.length} sedi` : "Lavora in una sola sede" };
 }

@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { richiediProfilo } from "@/lib/auth";
+import { richiediProfilo, sedeScelta } from "@/lib/auth";
 import { normalizzaTelefono } from "@/lib/telefono";
 import { caricaContestoCliente, oggiISO } from "@/lib/contesto";
 import { analizzaDocumento, BUCKET } from "@/lib/documenti";
@@ -96,7 +96,7 @@ export async function salvaCliente(_: Esito, f: FormData): Promise<Esito> {
     if (r.errore) return { errore: r.errore, conflitto: r.conflitto };
     await log("modifica_cliente", "clients", id, null);
   } else {
-    const officeId = profilo.ruolo === "admin_rete" ? (testo(f, "office_id") ?? profilo.office_id) : profilo.office_id;
+    const officeId = sedeScelta(profilo, testo(f, "office_id"));
     if (!officeId) return { errore: "Seleziona la sede del cliente" };
     const { data, error } = await supabase
       .from("clients")

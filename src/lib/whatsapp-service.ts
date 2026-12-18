@@ -41,6 +41,35 @@ export async function caricaSede(officeId: string): Promise<Sede | null> {
   return { ...resto, wa_access_token: office_secrets?.wa_access_token ?? null, callbell_api_token: office_secrets?.callbell_api_token ?? null };
 }
 
+/**
+ * Sede di una chat con il canale da cui rispondere: di norma il suo, ma una chat trasferita da un'altra sede
+ * risponde dal numero a cui il cliente ha scritto (canale_office_id dei suoi messaggi).
+ */
+export async function sedeConCanale(officeId: string, telefono: string): Promise<Sede | null> {
+  const sede = await caricaSede(officeId);
+  if (!sede) return null;
+  const { data } = await createAdminClient()
+    .from("whatsapp_messages")
+    .select("canale_office_id")
+    .eq("office_id", officeId)
+    .eq("telefono", telefono)
+    .not("canale_office_id", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!data?.canale_office_id || data.canale_office_id === officeId) return sede;
+  const canale = await caricaSede(data.canale_office_id);
+  if (!canale) return sede;
+  return {
+    ...sede,
+    wa_provider: canale.wa_provider,
+    wa_phone_number_id: canale.wa_phone_number_id,
+    wa_access_token: canale.wa_access_token,
+    callbell_channel_uuid: canale.callbell_channel_uuid,
+    callbell_api_token: canale.callbell_api_token,
+  };
+}
+
 /** La sede ha un canale WhatsApp utilizzabile per inviare? */
 export function canaleConfigurato(sede: Sede) {
   if (sede.wa_provider === "callbell") return !!(sede.callbell_api_token || process.env.CALLBELL_API_TOKEN);
@@ -91,29 +120,50 @@ export async function registraInArrivo(
 ) {
   const db = createAdminClient();
   // telefono in anagrafica, altri telefoni nelle note, chat già collegata o tag dello studio nel nome del contatto
-  const cliente = await trovaClientePerWhatsapp(db, officeId, m.telefono, m.nomeProfilo);
+  let sedeChat = officeId;
+  let cliente: { id: string } | null = await trovaClientePerWhatsapp(db, officeId, m.telefono, m.nomeProfilo);
+  if (!cliente) {
+    // chat già trasferita a un'altra sede: i nuovi messaggi arrivati a questo numero vanno lì
+    const { data: trasferita } = await db
+      .from("whatsapp_messages")
+      .select("office_id, client_id")
+      .eq("canale_office_id", officeId)
+      .eq("telefono", m.telefono)
+      .neq("office_id", officeId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (trasferita) {
+      sedeChat = trasferita.office_id;
+      cliente = trasferita.client_id ? { id: trasferita.client_id } : null;
+    }
+  }
 
-  const { data: msg, error } = await db
+  const riga = {
+    office_id: sedeChat,
+    client_id: cliente?.id ?? null,
+    wa_message_id: m.idEsterno,
+    telefono: m.telefono,
+    nome_profilo: m.nomeProfilo,
+    direzione: "in" as const,
+    tipo: m.tipo,
+    testo: m.testo,
+    // messaggio recuperato in ritardo: conta l'ora in cui il cliente l'ha mandato
+    ...(m.creatoIl ? { created_at: m.creatoIl } : {}),
+    // created_at = istante di ricezione (precisione al microsecondo): il timestamp di
+    // WhatsApp è al secondo e non basta a capire quale messaggio è arrivato per ultimo
+  };
+  let { data: msg, error } = await db
     .from("whatsapp_messages")
-    .insert({
-      office_id: officeId,
-      client_id: cliente?.id ?? null,
-      wa_message_id: m.idEsterno,
-      telefono: m.telefono,
-      nome_profilo: m.nomeProfilo,
-      direzione: "in",
-      tipo: m.tipo,
-      testo: m.testo,
-      // messaggio recuperato in ritardo: conta l'ora in cui il cliente l'ha mandato
-      ...(m.creatoIl ? { created_at: m.creatoIl } : {}),
-      // created_at = istante di ricezione (precisione al microsecondo): il timestamp di
-      // WhatsApp è al secondo e non basta a capire quale messaggio è arrivato per ultimo
-    })
+    .insert({ ...riga, canale_office_id: officeId })
     .select("id")
     .single();
-  if (error) {
-    if (error.code === "23505") return null; // già ricevuto (i webhook vengono ritrasmessi)
-    throw error;
+  // database senza l'aggiornamento 24 (colonna del canale mancante): il messaggio si salva comunque
+  if (error && (error.code === "42703" || error.code === "PGRST204"))
+    ({ data: msg, error } = await db.from("whatsapp_messages").insert(riga).select("id").single());
+  if (error || !msg) {
+    if (error?.code === "23505") return null; // già ricevuto (i webhook vengono ritrasmessi)
+    throw error ?? new Error("Messaggio non salvato");
   }
   return msg.id;
 }
@@ -123,7 +173,7 @@ export async function elaboraMessaggio(messageId: string, allegato: Allegato | n
   const db = createAdminClient();
   const { data: rec } = await db.from("whatsapp_messages").select("*").eq("id", messageId).single();
   if (!rec) return;
-  const sede = await caricaSede(rec.office_id);
+  const sede = await sedeConCanale(rec.office_id, rec.telefono);
   if (!sede) return;
 
   // 1. Allegati (foto e documenti) → archivio del cliente
