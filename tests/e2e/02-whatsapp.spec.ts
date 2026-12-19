@@ -259,7 +259,10 @@ test("Callbell: messaggi che il webhook non ha consegnato vengono recuperati, se
   await expect
     .poll(async () => (await db.from("whatsapp_messages").select("da_gestire").eq("wa_message_id", "cb-perso-1").single()).data!.da_gestire)
     .toBe(true);
-  await attendi(async () => (await db.from("whatsapp_messages").select("id").eq("wa_message_id", "cb-perso-2").maybeSingle()).data, "secondo messaggio recuperato");
+  await attendi(
+    async () => (await db.from("whatsapp_messages").select("id").eq("wa_message_id", "cb-perso-2").maybeSingle()).data,
+    "secondo messaggio recuperato",
+  );
   // nessuna risposta automatica a messaggi vecchi, nessun doppione al giro successivo
   await page.reload();
   await page.waitForTimeout(2000);
@@ -290,4 +293,23 @@ test("Callbell: messaggi che il webhook non ha consegnato vengono recuperati, se
     }),
   });
   await expect(page.getByText("Arrivo alle 15")).toBeVisible({ timeout: 35_000 });
+});
+
+test("ricerca tra le chat: per tag del cliente, per numero e per nome del contatto", async ({ page }) => {
+  await accedi(page);
+  const cerca = async (testo: string) => {
+    await page.goto("/whatsapp");
+    await page.getByLabel("Cerca tra le chat").fill(testo);
+    await page.getByRole("button", { name: "Cerca" }).click();
+    await page.waitForURL(/q=/);
+  };
+  await cerca("2438ss");
+  await expect(page.getByRole("link", { name: /Aboelnaga Yahia/ })).toBeVisible();
+  await cerca("971 4373");
+  await expect(page.getByRole("link", { name: /Aboelnaga Yahia/ })).toBeVisible();
+  await cerca("Tardivo");
+  await expect(page.getByRole("link", { name: /Tardivo Marco/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Aboelnaga/ })).toHaveCount(0);
+  await cerca("nessunoconquestonome");
+  await expect(page.getByText("Nessuna chat trovata per «nessunoconquestonome».")).toBeVisible();
 });

@@ -5,6 +5,7 @@ import { richiediProfilo } from "@/lib/auth";
 import { dataOra } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
 import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
+import { queryClienti } from "@/lib/ricerca";
 
 export default async function WhatsappPage({ searchParams }: PageProps<"/whatsapp">) {
   const sp = await searchParams;
@@ -12,8 +13,21 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
   const profilo = await richiediProfilo();
   const supabase = await createClient();
 
+  // ricerca: nome del cliente (anche tag o codice fiscale), nome del contatto WhatsApp o numero di telefono
+  const cerca = (typeof sp.q === "string" ? sp.q : "")
+    .replace(/[%,()"\\*]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
   let q = supabase.from("conversazioni_whatsapp").select("*").order("ultimo_at", { ascending: false }).limit(200);
-  if (filtro === "da_gestire") q = q.gt("da_gestire", 0);
+  if (cerca) {
+    const condizioni = [`nome_profilo.ilike.%${cerca}%`];
+    const cifre = cerca.replace(/\D/g, "");
+    if (cifre.length >= 4) condizioni.push(`telefono.like.%${cifre}%`);
+    const { data: trovati } = await queryClienti(supabase, cerca, false).select("id").limit(100);
+    if (trovati?.length) condizioni.push(`client_id.in.(${trovati.map((c) => c.id).join(",")})`);
+    q = q.or(condizioni.join(","));
+  } else if (filtro === "da_gestire") q = q.gt("da_gestire", 0);
   const { data: conv } = await q;
 
   const clientIds = [...new Set((conv ?? []).map((c) => c.client_id).filter(Boolean))] as string[];
@@ -40,11 +54,28 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
         </div>
       </div>
 
+      <form className="mb-4 flex gap-2" role="search">
+        <input
+          name="q"
+          defaultValue={cerca}
+          className="input"
+          placeholder="Cerca per nome, tag (es. 2438ss), codice fiscale o numero"
+          aria-label="Cerca tra le chat"
+        />
+        {filtro === "tutte" && <input type="hidden" name="filtro" value="tutte" />}
+        <button className="btn-secondary">Cerca</button>
+        {cerca && (
+          <Link href="/whatsapp?filtro=tutte" className="btn-ghost">
+            Annulla
+          </Link>
+        )}
+      </form>
+
       <div className="card divide-y divide-slate-100">
         {!conv?.length && (
           <div className="p-12 text-center text-slate-500">
             <MessageCircle className="mx-auto mb-2 text-slate-300" size={36} />
-            {filtro === "da_gestire" ? "Nessuna conversazione da gestire. 🎉" : "Nessuna conversazione."}
+            {cerca ? `Nessuna chat trovata per «${cerca}».` : filtro === "da_gestire" ? "Nessuna conversazione da gestire. 🎉" : "Nessuna conversazione."}
           </div>
         )}
         {conv?.map((c) => (
