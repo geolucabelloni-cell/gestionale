@@ -6,6 +6,7 @@ import { dataOra } from "@/lib/format";
 import { formattaTelefono } from "@/lib/telefono";
 import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
 import { queryClienti } from "@/lib/ricerca";
+import { riassuntoClienti } from "@/lib/riassunto-cliente";
 
 export default async function WhatsappPage({ searchParams }: PageProps<"/whatsapp">) {
   const sp = await searchParams;
@@ -33,6 +34,7 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
   const clientIds = [...new Set((conv ?? []).map((c) => c.client_id).filter(Boolean))] as string[];
   const { data: clienti } = clientIds.length ? await supabase.from("clients").select("id, nome, cognome").in("id", clientIds) : { data: [] };
   const nomi = new Map((clienti ?? []).map((c) => [c.id, `${c.cognome} ${c.nome}`]));
+  const riassunti = await riassuntoClienti(supabase, clientIds);
   const { data: sedi } = profilo.ruolo === "admin_rete" ? await supabase.from("offices").select("id, nome") : { data: null };
   const nomiSedi = new Map((sedi ?? []).map((s) => [s.id, s.nome]));
 
@@ -91,6 +93,15 @@ export default async function WhatsappPage({ searchParams }: PageProps<"/whatsap
               <div className="flex items-center gap-2">
                 <span className="font-medium">{c.client_id ? nomi.get(c.client_id) : (c.nome_profilo ?? formattaTelefono(c.telefono))}</span>
                 {!c.client_id && <span className="badge bg-amber-50 text-amber-700">non in anagrafica</span>}
+                {c.client_id &&
+                  riassunti.get(c.client_id)?.tag.map((t) => (
+                    <span key={t} className="badge bg-slate-100 text-slate-700">
+                      {t}
+                    </span>
+                  ))}
+                {c.client_id && !!riassunti.get(c.client_id)?.pratiche.length && (
+                  <span className="truncate text-xs text-brand-700">{riassunti.get(c.client_id)!.pratiche.join(" · ")}</span>
+                )}
                 {profilo.ruolo === "admin_rete" && <span className="text-xs text-slate-400">{nomiSedi.get(c.office_id!)}</span>}
               </div>
               <div className="truncate text-sm text-slate-500">

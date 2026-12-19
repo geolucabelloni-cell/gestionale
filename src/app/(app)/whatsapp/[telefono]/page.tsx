@@ -10,6 +10,7 @@ import { Risposta } from "./risposta";
 import { AssociaCliente } from "./associa-cliente";
 import { AggiornaDaSolo } from "@/components/aggiorna-da-solo";
 import { AvvisoAltraSede } from "./altra-sede";
+import { riassuntoClienti } from "@/lib/riassunto-cliente";
 import { trovaInAltreSedi } from "@/lib/whatsapp-clienti";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { richiediProfilo } from "@/lib/auth";
@@ -75,6 +76,8 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
   ]);
 
   if (!sede) notFound(); // la sede non è accessibile a questo utente
+  // tag dello studio e pratiche aperte, come nel nome del contatto in Callbell
+  const riassunto = cliente ? (await riassuntoClienti(supabase, [cliente.id])).get(cliente.id) : undefined;
   const sedeCanale = await sedeConCanale(officeId, telefono);
   const messaggi = [...(recenti ?? [])].reverse(); // dal più vecchio al più recente
   const ultimaDaGestire = [...(messaggi ?? [])].reverse().find((m) => m.da_gestire);
@@ -101,7 +104,15 @@ export default async function ConversazionePage({ params, searchParams }: PagePr
 
       <div className="card mb-4 flex flex-wrap items-center gap-3 p-4">
         <div className="flex-1">
-          <div className="text-lg font-semibold">{cliente ? `${cliente.cognome} ${cliente.nome}` : (nomeProfilo ?? formattaTelefono(telefono))}</div>
+          <div className="flex flex-wrap items-center gap-2 text-lg font-semibold">
+            {cliente ? `${cliente.cognome} ${cliente.nome}` : (nomeProfilo ?? formattaTelefono(telefono))}
+            {riassunto?.tag.map((t) => (
+              <span key={t} className="badge bg-slate-100 text-xs text-slate-700">
+                {t}
+              </span>
+            ))}
+          </div>
+          {!!riassunto?.pratiche.length && <div className="text-sm text-brand-700">{riassunto.pratiche.join(" · ")}</div>}
           <div className="text-sm text-slate-500">
             {formattaTelefono(telefono)} · {sede?.nome}
           </div>

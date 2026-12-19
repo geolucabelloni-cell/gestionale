@@ -177,7 +177,8 @@ test("chat riconosciuta dal tag nel nome del contatto o dagli altri telefoni, an
 
   // la chat mostra il cliente, non «Crea anagrafica»
   await page.goto(`/whatsapp/393279714373?sede=${sede}`);
-  await expect(page.getByText("Aboelnaga Yahia", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Aboelnaga Yahia/).first()).toBeVisible();
+  await expect(page.getByText("2438SS").first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Scheda cliente" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Crea anagrafica" })).toHaveCount(0);
 });
@@ -303,8 +304,15 @@ test("ricerca tra le chat: per tag del cliente, per numero e per nome del contat
     await page.getByRole("button", { name: "Cerca" }).click();
     await page.waitForURL(/q=/);
   };
+  // come il nome del contatto in Callbell: tag dello studio e pratiche aperte accanto al nome
+  const { data: abo } = await db.from("clients").select("id, office_id").contains("tags", ["2438ss"]).single();
+  await db.from("cases").insert({ client_id: abo!.id, office_id: abo!.office_id, tipo: "Protezione speciale" });
   await cerca("2438ss");
   await expect(page.getByRole("link", { name: /Aboelnaga Yahia/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Aboelnaga Yahia/ })).toContainText("2438SS");
+  await expect(page.getByRole("link", { name: /Aboelnaga Yahia/ })).toContainText("Protezione speciale");
+  await page.getByRole("link", { name: /Aboelnaga Yahia/ }).click();
+  await expect(page.getByText("Protezione speciale")).toBeVisible();
   await cerca("971 4373");
   await expect(page.getByRole("link", { name: /Aboelnaga Yahia/ })).toBeVisible();
   await cerca("Tardivo");
